@@ -55,6 +55,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
   const [refreshTrigger, setRefreshTrigger] = useState(0)
   const [selectedFile, setSelectedFile] = useState<{ path: string; content: string } | null>(null)
   const [activeTab, setActiveTab] = useState<'preview' | 'code'>('preview')
+  const [initialPrompt, setInitialPrompt] = useState<string | undefined>(undefined)
   
   // Snapshot state
   const [snapshots, setSnapshots] = useState<Snapshot[]>([])
@@ -81,6 +82,18 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
       return newMap
     })
   }, [])
+
+  // Check for initial prompt from OmniChat
+  useEffect(() => {
+    if (typeof window !== 'undefined' && projectId) {
+      const storedPrompt = sessionStorage.getItem(`initial_prompt_${projectId}`)
+      if (storedPrompt) {
+        setInitialPrompt(storedPrompt)
+        // Remove from sessionStorage after reading
+        sessionStorage.removeItem(`initial_prompt_${projectId}`)
+      }
+    }
+  }, [projectId])
 
   useEffect(() => {
     const fetchProject = async () => {
@@ -369,6 +382,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
               projectId={projectId}
               onFilesChanged={handleFilesChanged}
               onRealtimeFileUpdate={handleRealtimeFileUpdate}
+              initialPrompt={initialPrompt}
             />
           </div>
         </div>

@@ -16,9 +16,10 @@ interface ChatPanelProps {
   onFilesChanged?: () => void
   existingFiles?: Map<string, string>
   onRealtimeFileUpdate?: (path: string, content: string) => void // For real-time Sandpack updates
+  initialPrompt?: string // Auto-send this prompt on mount
 }
 
-export function ChatPanel({ projectId, onFilesChanged, existingFiles = new Map(), onRealtimeFileUpdate }: ChatPanelProps) {
+export function ChatPanel({ projectId, onFilesChanged, existingFiles = new Map(), onRealtimeFileUpdate, initialPrompt }: ChatPanelProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [input, setInput] = useState('')
   const [isLoading, setIsLoading] = useState(false)
@@ -27,6 +28,7 @@ export function ChatPanel({ projectId, onFilesChanged, existingFiles = new Map()
   const [isApplyingChanges, setIsApplyingChanges] = useState(false)
   const [filesMap, setFilesMap] = useState<Map<string, string>>(existingFiles)
   const [realtimeFiles, setRealtimeFiles] = useState<Map<string, string>>(new Map()) // For real-time preview
+  const [hasProcessedInitialPrompt, setHasProcessedInitialPrompt] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   
@@ -74,6 +76,135 @@ export function ChatPanel({ projectId, onFilesChanged, existingFiles = new Map()
     }
     fetchFiles()
   }, [projectId])
+  
+  // Auto-send initial prompt if provided
+  useEffect(() => {
+    if (initialPrompt && projectId && !hasProcessedInitialPrompt && !isLoading) {
+      setHasProcessedInitialPrompt(true)
+      // Small delay to ensure component is fully mounted
+      const timer = setTimeout(() => {
+        setInput(initialPrompt)
+        // Trigger the submit programmatically
+        const submitEvent = new Event('submit', { cancelable: true, bubbles: true })
+        const form = document.querySelector('form')
+        if (form) {
+          // Set input and then submit
+          setInput(initialPrompt)
+        }
+      }, 500)
+      return () => clearTimeout(timer)
+    }
+  }, [initialPrompt, projectId, hasProcessedInitialPrompt, isLoading])
+  
+  // Effect to actually send when input is set from initialPrompt
+  useEffect(() => {
+    if (hasProcessedInitialPrompt && input === initialPrompt && initialPrompt && !isLoading && messages.length === 0) {
+      // Auto submit the initial prompt
+      const autoSubmit = async () => {
+        const userMessage: ChatMessage = {
+          id: crypto.randomUUID(),
+          role: 'user',
+          content: initialPrompt.trim(),
+          timestamp: new Date().toISOString()
+        }
+
+        setMessages(prev => [...prev, userMessage])
+        setInput('')
+        setIsLoading(true)
+        setStreamingContent('')
+        addMessage()
+
+        try {
+          const response = await fetch('/api/chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              message: userMessage.content,
+              project_id: projectId,
+              conversation_history: []
+            })
+          })
+
+          if (!response.ok) {
+            throw new Error('Failed to send message')
+          }
+
+          const reader = response.body?.getReader()
+          const decoder = new TextDecoder()
+          let fullContent = ''
+          let partialRead = ''
+
+          while (true) {
+            const { done, value } = await reader!.read()
+            if (done) break
+
+            partialRead += decoder.decode(value, { stream: true })
+            const lines = partialRead.split('\n')
+            partialRead = lines.pop() || ''
+
+            for (const line of lines) {
+              if (line.startsWith('data: ')) {
+                const data = line.slice(6)
+                try {
+                  const parsed = JSON.parse(data)
+                  
+                  if (parsed.type === 'chunk') {
+                    fullContent += parsed.content
+                    setStreamingContent(fullContent)
+                    parseRealtimeFiles(fullContent)
+                  } else if (parsed.type === 'done') {
+                    const actions: AgenticAction[] = parsed.actions || []
+                    const fileChanges = extractFileChanges(actions)
+                    
+                    const promptTokens = Math.ceil(userMessage.content.length / 4)
+                    const completionTokens = Math.ceil(fullContent.length / 4)
+                    addTokens(promptTokens, completionTokens)
+                    
+                    const assistantMessage: ChatMessage = {
+                      id: crypto.randomUUID(),
+                      role: 'assistant',
+                      content: parsed.content,
+                      actions: actions,
+                      timestamp: new Date().toISOString(),
+                      tokensUsed: promptTokens + completionTokens
+                    }
+                    
+                    setMessages(prev => [...prev, assistantMessage])
+                    setStreamingContent('')
+                    
+                    if (fileChanges.length > 0) {
+                      setPendingChanges({
+                        changes: fileChanges,
+                        messageId: assistantMessage.id
+                      })
+                    }
+                  } else if (parsed.type === 'error') {
+                    throw new Error(parsed.error)
+                  }
+                } catch {
+                  // Skip invalid JSON
+                }
+              }
+            }
+          }
+        } catch (error) {
+          console.error('Auto-chat error:', error)
+          const errorMessage: ChatMessage = {
+            id: crypto.randomUUID(),
+            role: 'assistant',
+            content: '❌ Error al procesar tu mensaje. Por favor, inténtalo de nuevo.',
+            timestamp: new Date().toISOString()
+          }
+          setMessages(prev => [...prev, errorMessage])
+          setStreamingContent('')
+        } finally {
+          setIsLoading(false)
+        }
+      }
+      
+      autoSubmit()
+    }
+  }, [hasProcessedInitialPrompt, input, initialPrompt, isLoading, messages.length, projectId, addMessage, addTokens, parseRealtimeFiles])
 
   const scrollToBottom = useCallback(() => {
     if (scrollRef.current) {
