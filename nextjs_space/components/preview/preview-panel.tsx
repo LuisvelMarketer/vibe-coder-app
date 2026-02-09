@@ -1,11 +1,18 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
-import { RefreshCw, Maximize2, Code2, Eye, FileCode, Loader2 } from 'lucide-react'
+import { 
+  RefreshCw, Maximize2, Code2, Eye, FileCode, Loader2,
+  Monitor, Smartphone, Tablet, ExternalLink, RotateCcw
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import {
+  ToggleGroup,
+  ToggleGroupItem,
+} from '@/components/ui/toggle-group'
 import {
   SandpackProvider,
   SandpackLayout,
@@ -14,12 +21,13 @@ import {
   SandpackFileExplorer,
   useSandpack,
 } from '@codesandbox/sandpack-react'
+import { cn } from '@/lib/utils'
 import type { SandpackFiles } from '@/lib/types'
 
 interface PreviewPanelProps {
   projectId?: string
   refreshTrigger?: number
-  realtimeFiles?: Map<string, string> // Real-time file updates from chat
+  realtimeFiles?: Map<string, string>
 }
 
 interface ProjectFile {
@@ -28,12 +36,19 @@ interface ProjectFile {
   file_content: string
 }
 
+type DeviceType = 'desktop' | 'tablet' | 'mobile'
+
+const DEVICE_SIZES: Record<DeviceType, { width: number; height: number; label: string }> = {
+  desktop: { width: 100, height: 100, label: 'Desktop' }, // 100% width
+  tablet: { width: 768, height: 1024, label: 'Tablet' },
+  mobile: { width: 375, height: 812, label: 'iPhone' },
+}
+
 // Component to handle Sandpack refresh
 function SandpackRefresher({ onRefresh }: { onRefresh: () => void }) {
   const { sandpack } = useSandpack()
   
   useEffect(() => {
-    // Trigger refresh when component mounts or onRefresh changes
     sandpack.resetAllFiles()
   }, [onRefresh, sandpack])
   
@@ -46,7 +61,9 @@ export function PreviewPanel({ projectId, refreshTrigger = 0, realtimeFiles = ne
   const [error, setError] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<'preview' | 'code'>('preview')
   const [lastRefresh, setLastRefresh] = useState(Date.now())
-  const [sandpackKey, setSandpackKey] = useState(0) // Force Sandpack remount on changes
+  const [sandpackKey, setSandpackKey] = useState(0)
+  const [deviceType, setDeviceType] = useState<DeviceType>('desktop')
+  const [isFullscreen, setIsFullscreen] = useState(false)
 
   const fetchFiles = useCallback(async () => {
     if (!projectId) return
@@ -87,21 +104,25 @@ export function PreviewPanel({ projectId, refreshTrigger = 0, realtimeFiles = ne
     fetchFiles()
   }
 
-  // Convert project files to Sandpack format (merges real-time files)
+  // Convert project files to Sandpack format
   const getSandpackFiles = (): SandpackFiles => {
-    if (files.length === 0) {
-      // Default empty project template
+    if (files.length === 0 && realtimeFiles.size === 0) {
       return {
         '/App.tsx': {
           code: `export default function App() {
   return (
-    <div className="p-8 text-center">
-      <h1 className="text-2xl font-bold mb-4">
-        🚀 Tu proyecto está listo
-      </h1>
-      <p className="text-gray-600">
-        Usa el chat para crear archivos y ver el preview aquí.
-      </p>
+    <div className="min-h-screen bg-gradient-to-br from-gray-900 to-gray-800 flex items-center justify-center p-8">
+      <div className="text-center">
+        <div className="w-16 h-16 bg-violet-500/20 rounded-2xl flex items-center justify-center mx-auto mb-6">
+          <span className="text-3xl">🚀</span>
+        </div>
+        <h1 className="text-3xl font-bold text-white mb-3">
+          Tu proyecto está listo
+        </h1>
+        <p className="text-gray-400 max-w-md">
+          Usa el chat para crear archivos y ver el preview aquí en tiempo real.
+        </p>
+      </div>
     </div>
   )
 }`,
@@ -129,6 +150,7 @@ body {
   font-family: system-ui, -apple-system, sans-serif;
   background: #0a0a0a;
   color: #fafafa;
+  margin: 0;
 }`,
           hidden: true
         }
@@ -139,24 +161,19 @@ body {
     let hasAppFile = false
     let hasIndexFile = false
 
-    // First add fetched files
+    // Add fetched files
     for (const file of files) {
-      // Ensure path starts with /
       const path = file.file_path.startsWith('/') ? file.file_path : `/${file.file_path}`
       sandpackFiles[path] = {
         code: file.file_content,
         active: path === '/App.tsx' || path === '/app.tsx'
       }
       
-      if (path.toLowerCase() === '/app.tsx' || path.toLowerCase() === '/app.jsx') {
-        hasAppFile = true
-      }
-      if (path.toLowerCase() === '/index.tsx' || path.toLowerCase() === '/index.jsx') {
-        hasIndexFile = true
-      }
+      if (path.toLowerCase() === '/app.tsx' || path.toLowerCase() === '/app.jsx') hasAppFile = true
+      if (path.toLowerCase() === '/index.tsx' || path.toLowerCase() === '/index.jsx') hasIndexFile = true
     }
 
-    // Merge real-time files (overwrites existing for live preview)
+    // Merge real-time files (overwrites for live preview)
     realtimeFiles.forEach((content, filePath) => {
       const path = filePath.startsWith('/') ? filePath : `/${filePath}`
       sandpackFiles[path] = {
@@ -164,19 +181,15 @@ body {
         active: path === '/App.tsx' || path === '/app.tsx'
       }
       
-      if (path.toLowerCase() === '/app.tsx' || path.toLowerCase() === '/app.jsx') {
-        hasAppFile = true
-      }
-      if (path.toLowerCase() === '/index.tsx' || path.toLowerCase() === '/index.jsx') {
-        hasIndexFile = true
-      }
+      if (path.toLowerCase() === '/app.tsx' || path.toLowerCase() === '/app.jsx') hasAppFile = true
+      if (path.toLowerCase() === '/index.tsx' || path.toLowerCase() === '/index.jsx') hasIndexFile = true
     })
 
     // Add default entry files if missing
     if (!hasAppFile) {
       sandpackFiles['/App.tsx'] = {
         code: `export default function App() {
-  return <div>Hello from Vibe Coding!</div>
+  return <div className="p-8 text-white">Hello from Vibe Coding!</div>
 }`,
         active: true
       }
@@ -197,7 +210,6 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
       }
     }
 
-    // Add default styles if not present
     if (!sandpackFiles['/styles.css'] && !sandpackFiles['/index.css']) {
       sandpackFiles['/styles.css'] = {
         code: `body {
@@ -205,7 +217,6 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   background: #0a0a0a;
   color: #fafafa;
   margin: 0;
-  padding: 0;
 }`,
         hidden: true
       }
@@ -213,6 +224,8 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
 
     return sandpackFiles
   }
+
+  const currentDevice = DEVICE_SIZES[deviceType]
 
   if (!projectId) {
     return (
@@ -250,32 +263,65 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   }
 
   return (
-    <div className="flex flex-col h-full bg-background">
+    <div className={cn(
+      "flex flex-col h-full bg-background",
+      isFullscreen && "fixed inset-0 z-50"
+    )}>
       {/* Header */}
-      <div className="flex items-center justify-between p-4 border-b border-border bg-muted/30">
-        <div className="flex items-center gap-2">
-          <Eye className="h-5 w-5 text-blue-500" />
-          <h2 className="font-semibold">Preview</h2>
-          <Badge variant="secondary" className="text-xs">
-            {files.length} archivo{files.length !== 1 ? 's' : ''}
+      <div className="flex items-center justify-between px-4 py-2 border-b border-border bg-muted/30">
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
+            <Eye className="h-4 w-4 text-blue-500" />
+            <h2 className="font-semibold text-sm">Preview</h2>
+          </div>
+          <Badge variant="secondary" className="text-[10px]">
+            {files.length + realtimeFiles.size} archivo{files.length + realtimeFiles.size !== 1 ? 's' : ''}
           </Badge>
         </div>
+        
+        {/* Device Toggle */}
         <div className="flex items-center gap-2">
+          <ToggleGroup 
+            type="single" 
+            value={deviceType} 
+            onValueChange={(v) => v && setDeviceType(v as DeviceType)}
+            className="border border-border rounded-lg p-0.5"
+          >
+            <ToggleGroupItem value="desktop" className="h-7 w-7 p-0" title="Desktop (100%)">
+              <Monitor className="h-3.5 w-3.5" />
+            </ToggleGroupItem>
+            <ToggleGroupItem value="tablet" className="h-7 w-7 p-0" title="Tablet (768px)">
+              <Tablet className="h-3.5 w-3.5" />
+            </ToggleGroupItem>
+            <ToggleGroupItem value="mobile" className="h-7 w-7 p-0" title="Mobile (375px)">
+              <Smartphone className="h-3.5 w-3.5" />
+            </ToggleGroupItem>
+          </ToggleGroup>
+          
+          <div className="h-4 w-px bg-border" />
+          
           <Button
             variant="ghost"
             size="icon"
             onClick={handleRefresh}
             disabled={isLoading}
             title="Refrescar"
+            className="h-7 w-7"
           >
-            <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={cn("h-3.5 w-3.5", isLoading && "animate-spin")} />
           </Button>
           <Button
             variant="ghost"
             size="icon"
-            title="Pantalla completa"
+            onClick={() => setIsFullscreen(!isFullscreen)}
+            title={isFullscreen ? "Salir de pantalla completa" : "Pantalla completa"}
+            className="h-7 w-7"
           >
-            <Maximize2 className="h-4 w-4" />
+            {isFullscreen ? (
+              <RotateCcw className="h-3.5 w-3.5" />
+            ) : (
+              <Maximize2 className="h-3.5 w-3.5" />
+            )}
           </Button>
         </div>
       </div>
@@ -285,14 +331,14 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
           <p>{error}</p>
         </div>
       ) : (
-        <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as 'preview' | 'code')} className="flex-1 flex flex-col">
+        <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as 'preview' | 'code')} className="flex-1 flex flex-col overflow-hidden">
           <TabsList className="mx-4 mt-2 w-fit">
-            <TabsTrigger value="preview" className="gap-2">
-              <Eye className="h-4 w-4" />
+            <TabsTrigger value="preview" className="gap-2 text-xs">
+              <Eye className="h-3.5 w-3.5" />
               Preview
             </TabsTrigger>
-            <TabsTrigger value="code" className="gap-2">
-              <FileCode className="h-4 w-4" />
+            <TabsTrigger value="code" className="gap-2 text-xs">
+              <FileCode className="h-3.5 w-3.5" />
               Código
             </TabsTrigger>
           </TabsList>
@@ -315,12 +361,69 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
               }}
             >
               <TabsContent value="preview" className="h-full mt-0">
-                <div className="h-full rounded-lg overflow-hidden border border-border">
-                  <SandpackPreview
-                    showNavigator={false}
-                    showRefreshButton={false}
-                    style={{ height: '100%' }}
-                  />
+                {/* Device Frame Container */}
+                <div className={cn(
+                  "h-full flex items-start justify-center overflow-auto p-4",
+                  deviceType !== 'desktop' && "bg-[#1a1a2e]"
+                )}>
+                  {deviceType === 'desktop' ? (
+                    <div className="w-full h-full rounded-lg overflow-hidden border border-border">
+                      <SandpackPreview
+                        showNavigator={false}
+                        showRefreshButton={false}
+                        style={{ height: '100%' }}
+                      />
+                    </div>
+                  ) : (
+                    /* Phone/Tablet Frame */
+                    <div className="flex flex-col items-center">
+                      <span className="text-xs text-gray-500 mb-2">
+                        {currentDevice.label} • {currentDevice.width}×{currentDevice.height}
+                      </span>
+                      <div 
+                        className={cn(
+                          "relative bg-[#1c1c1e] rounded-[2.5rem] p-3 shadow-2xl",
+                          deviceType === 'mobile' && "rounded-[3rem]"
+                        )}
+                        style={{
+                          boxShadow: '0 25px 50px -12px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.1)'
+                        }}
+                      >
+                        {/* Notch for mobile */}
+                        {deviceType === 'mobile' && (
+                          <div className="absolute top-0 left-1/2 -translate-x-1/2 w-32 h-7 bg-[#1c1c1e] rounded-b-2xl z-10 flex items-center justify-center">
+                            <div className="w-16 h-4 bg-black rounded-full" />
+                          </div>
+                        )}
+                        
+                        {/* Screen */}
+                        <div 
+                          className={cn(
+                            "bg-white overflow-hidden",
+                            deviceType === 'mobile' ? "rounded-[2.2rem]" : "rounded-lg"
+                          )}
+                          style={{ 
+                            width: currentDevice.width,
+                            height: Math.min(currentDevice.height, 600)
+                          }}
+                        >
+                          <SandpackPreview
+                            showNavigator={false}
+                            showRefreshButton={false}
+                            style={{ 
+                              height: '100%',
+                              width: '100%'
+                            }}
+                          />
+                        </div>
+                        
+                        {/* Home indicator for mobile */}
+                        {deviceType === 'mobile' && (
+                          <div className="absolute bottom-2 left-1/2 -translate-x-1/2 w-32 h-1 bg-white/30 rounded-full" />
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </TabsContent>
 
@@ -343,16 +446,36 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         </Tabs>
       )}
 
-      {/* File List (collapsed) */}
-      {files.length > 0 && (
+      {/* File List */}
+      {files.length > 0 && !isFullscreen && (
         <div className="border-t border-border">
-          <ScrollArea className="h-24">
+          <ScrollArea className="h-20">
             <div className="p-2 flex flex-wrap gap-1">
               {files.map(file => (
-                <Badge key={file.id} variant="outline" className="text-xs font-mono">
+                <Badge 
+                  key={file.id} 
+                  variant="outline" 
+                  className={cn(
+                    "text-[10px] font-mono",
+                    realtimeFiles.has(file.file_path) && "border-violet-500/50 bg-violet-500/10"
+                  )}
+                >
                   {file.file_path}
                 </Badge>
               ))}
+              {/* Show realtime-only files */}
+              {Array.from(realtimeFiles.keys())
+                .filter(path => !files.some(f => f.file_path === path))
+                .map(path => (
+                  <Badge 
+                    key={path} 
+                    variant="outline" 
+                    className="text-[10px] font-mono border-green-500/50 bg-green-500/10 text-green-400"
+                  >
+                    ✨ {path}
+                  </Badge>
+                ))
+              }
             </div>
           </ScrollArea>
         </div>
