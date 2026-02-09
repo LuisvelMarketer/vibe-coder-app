@@ -69,6 +69,18 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
   
   // Deploy dialog
   const [showDeployDialog, setShowDeployDialog] = useState(false)
+  
+  // Real-time preview files from chat
+  const [realtimeFiles, setRealtimeFiles] = useState<Map<string, string>>(new Map())
+  
+  // Handle real-time file updates from chat for instant preview
+  const handleRealtimeFileUpdate = useCallback((path: string, content: string) => {
+    setRealtimeFiles(prev => {
+      const newMap = new Map(prev)
+      newMap.set(path, content)
+      return newMap
+    })
+  }, [])
 
   useEffect(() => {
     const fetchProject = async () => {
@@ -112,6 +124,8 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
 
   const handleFilesChanged = () => {
     setRefreshTrigger(prev => prev + 1)
+    // Clear realtime files when changes are committed to database
+    setRealtimeFiles(new Map())
   }
 
   const handleFileSelect = (path: string, content: string) => {
@@ -316,6 +330,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
               <PreviewPanel 
                 projectId={projectId} 
                 refreshTrigger={refreshTrigger}
+                realtimeFiles={realtimeFiles}
               />
             </div>
             
@@ -325,6 +340,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
                 <PreviewPanel 
                   projectId={projectId} 
                   refreshTrigger={refreshTrigger}
+                  realtimeFiles={realtimeFiles}
                 />
               ) : (
                 <div className="h-full bg-[#0d1117] p-4">
@@ -352,6 +368,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
             <ChatPanel 
               projectId={projectId}
               onFilesChanged={handleFilesChanged}
+              onRealtimeFileUpdate={handleRealtimeFileUpdate}
             />
           </div>
         </div>

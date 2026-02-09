@@ -9,15 +9,16 @@ import { Badge } from '@/components/ui/badge'
 import { DiffViewer } from '@/components/diff-viewer'
 import { TokenTracker, useSessionStats } from '@/components/token-tracker'
 import type { ChatMessage, AgenticAction, FileChange, PendingChanges, SessionStats } from '@/lib/types'
-import { parseActions, getCleanResponse } from '@/lib/ai/actions'
+import { parseActions, getCleanResponse, getStreamingDisplay, extractJsonFromResponse } from '@/lib/ai/actions'
 
 interface ChatPanelProps {
   projectId?: string
   onFilesChanged?: () => void
   existingFiles?: Map<string, string>
+  onRealtimeFileUpdate?: (path: string, content: string) => void // For real-time Sandpack updates
 }
 
-export function ChatPanel({ projectId, onFilesChanged, existingFiles = new Map() }: ChatPanelProps) {
+export function ChatPanel({ projectId, onFilesChanged, existingFiles = new Map(), onRealtimeFileUpdate }: ChatPanelProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [input, setInput] = useState('')
   const [isLoading, setIsLoading] = useState(false)
@@ -25,10 +26,33 @@ export function ChatPanel({ projectId, onFilesChanged, existingFiles = new Map()
   const [pendingChanges, setPendingChanges] = useState<PendingChanges | null>(null)
   const [isApplyingChanges, setIsApplyingChanges] = useState(false)
   const [filesMap, setFilesMap] = useState<Map<string, string>>(existingFiles)
+  const [realtimeFiles, setRealtimeFiles] = useState<Map<string, string>>(new Map()) // For real-time preview
   const scrollRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   
   const { stats, addTokens, addMessage, addFileCreated, addFileUpdated, resetStats } = useSessionStats()
+  
+  // Parse partial JSON during streaming to extract files for real-time preview
+  const parseRealtimeFiles = useCallback((content: string) => {
+    try {
+      const jsonResponse = extractJsonFromResponse(content)
+      if (jsonResponse && jsonResponse.actions) {
+        const newFiles = new Map<string, string>()
+        for (const action of jsonResponse.actions) {
+          if ((action.type === 'CREATE_FILE' || action.type === 'UPDATE_FILE') && action.path && action.content) {
+            newFiles.set(action.path, action.content)
+            // Call real-time update callback
+            onRealtimeFileUpdate?.(action.path, action.content)
+          }
+        }
+        if (newFiles.size > 0) {
+          setRealtimeFiles(newFiles)
+        }
+      }
+    } catch {
+      // Partial JSON, skip
+    }
+  }, [onRealtimeFileUpdate])
 
   // Fetch existing files when projectId changes
   useEffect(() => {
@@ -186,6 +210,8 @@ export function ChatPanel({ projectId, onFilesChanged, existingFiles = new Map()
               if (parsed.type === 'chunk') {
                 fullContent += parsed.content
                 setStreamingContent(fullContent)
+                // Try to parse files in real-time for preview
+                parseRealtimeFiles(fullContent)
               } else if (parsed.type === 'done') {
                 // Parse actions from complete response
                 const actions: AgenticAction[] = parsed.actions || []
@@ -352,7 +378,7 @@ export function ChatPanel({ projectId, onFilesChanged, existingFiles = new Map()
               </div>
               <div className="flex-1">
                 <p className="whitespace-pre-wrap break-words text-sm">
-                  {getCleanResponse(streamingContent)}
+                  {getStreamingDisplay(streamingContent)}
                 </p>
                 <span className="inline-block w-2 h-4 bg-violet-500 animate-pulse ml-1" />
               </div>

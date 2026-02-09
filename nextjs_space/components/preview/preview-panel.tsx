@@ -19,6 +19,7 @@ import type { SandpackFiles } from '@/lib/types'
 interface PreviewPanelProps {
   projectId?: string
   refreshTrigger?: number
+  realtimeFiles?: Map<string, string> // Real-time file updates from chat
 }
 
 interface ProjectFile {
@@ -39,12 +40,13 @@ function SandpackRefresher({ onRefresh }: { onRefresh: () => void }) {
   return null
 }
 
-export function PreviewPanel({ projectId, refreshTrigger = 0 }: PreviewPanelProps) {
+export function PreviewPanel({ projectId, refreshTrigger = 0, realtimeFiles = new Map() }: PreviewPanelProps) {
   const [files, setFiles] = useState<ProjectFile[]>([])
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<'preview' | 'code'>('preview')
   const [lastRefresh, setLastRefresh] = useState(Date.now())
+  const [sandpackKey, setSandpackKey] = useState(0) // Force Sandpack remount on changes
 
   const fetchFiles = useCallback(async () => {
     if (!projectId) return
@@ -73,12 +75,19 @@ export function PreviewPanel({ projectId, refreshTrigger = 0 }: PreviewPanelProp
     fetchFiles()
   }, [fetchFiles, refreshTrigger])
 
+  // Update Sandpack when real-time files change
+  useEffect(() => {
+    if (realtimeFiles.size > 0) {
+      setSandpackKey(prev => prev + 1)
+    }
+  }, [realtimeFiles])
+
   const handleRefresh = () => {
     setLastRefresh(Date.now())
     fetchFiles()
   }
 
-  // Convert project files to Sandpack format
+  // Convert project files to Sandpack format (merges real-time files)
   const getSandpackFiles = (): SandpackFiles => {
     if (files.length === 0) {
       // Default empty project template
@@ -130,6 +139,7 @@ body {
     let hasAppFile = false
     let hasIndexFile = false
 
+    // First add fetched files
     for (const file of files) {
       // Ensure path starts with /
       const path = file.file_path.startsWith('/') ? file.file_path : `/${file.file_path}`
@@ -145,6 +155,22 @@ body {
         hasIndexFile = true
       }
     }
+
+    // Merge real-time files (overwrites existing for live preview)
+    realtimeFiles.forEach((content, filePath) => {
+      const path = filePath.startsWith('/') ? filePath : `/${filePath}`
+      sandpackFiles[path] = {
+        code: content,
+        active: path === '/App.tsx' || path === '/app.tsx'
+      }
+      
+      if (path.toLowerCase() === '/app.tsx' || path.toLowerCase() === '/app.jsx') {
+        hasAppFile = true
+      }
+      if (path.toLowerCase() === '/index.tsx' || path.toLowerCase() === '/index.jsx') {
+        hasIndexFile = true
+      }
+    })
 
     // Add default entry files if missing
     if (!hasAppFile) {
@@ -273,7 +299,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
 
           <div className="flex-1 p-2 overflow-hidden">
             <SandpackProvider
-              key={lastRefresh}
+              key={`${lastRefresh}-${sandpackKey}`}
               template="react-ts"
               theme="dark"
               files={getSandpackFiles()}
