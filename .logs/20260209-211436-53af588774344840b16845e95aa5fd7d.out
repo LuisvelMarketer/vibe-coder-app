@@ -1,0 +1,19 @@
+  ▲ Next.js 14.2.28
+  - Local:        http://localhost:3000
+  - Environments: .env
+  - Experiments (use with caution):
+    · outputFileTracingRoot
+
+ ✓ Starting...
+ ✓ Ready in 1406ms
+ ✓ Compiled /middleware in 315ms (123 modules)
+ ○ Compiling / ...
+ ✓ Compiled / in 1669ms (805 modules)
+ GET / 200 in 2087ms
+ ✓ Compiled in 468ms (402 modules)
+ GET / 200 in 54ms
+ ○ Compiling /login ...
+ ✓ Compiled /login in 729ms (829 modules)
+ GET /login 200 in 858ms
+ GET /signup 200 in 859ms
+[?25h

@@ -1,0 +1,4 @@
+[master 3f3bc60] Monaco editor with tabs and auto-save
+ 5 files changed, 1043 insertions(+), 353 deletions(-)
+ create mode 100644 nextjs_space/components/editor/multi-file-editor.tsx
+###3f3bc60687e7e4713efa1e9f68e7d8f881f75671###

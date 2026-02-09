@@ -1,0 +1,14 @@
+app/api/projects/[id]/files/batch/route.ts(80,51): error TS2339: Property 'errors' does not exist on type 'ZodError<{ files: { file_path: string; file_content: string; action: $InferEnumOutput<{ create: "create"; update: "update"; delete: "delete"; }>; }[]; }>'.
+components/chat/chat-panel.tsx(89,13): error TS2769: No overload matches this call.
+  Overload 1 of 2, '(predicate: (value: LLMAction, index: number, obj: LLMAction[]) => value is LLMAction, thisArg?: any): LLMAction | undefined', gave the following error.
+    Argument of type '(a: { type: string; path: string; content?: string | undefined; }) => boolean' is not assignable to parameter of type '(value: LLMAction, index: number, obj: LLMAction[]) => value is LLMAction'.
+      Types of parameters 'a' and 'value' are incompatible.
+        Type 'LLMAction' is not assignable to type '{ type: string; path: string; content?: string | undefined; }'.
+          Types of property 'path' are incompatible.
+            Type 'string | undefined' is not assignable to type 'string'.
+              Type 'undefined' is not assignable to type 'string'.
+  Overload 2 of 2, '(predicate: (value: LLMAction, index: number, obj: LLMAction[]) => unknown, thisArg?: any): LLMAction | undefined', gave the following error.
+    Argument of type '(a: { type: string; path: string; content?: string | undefined; }) => boolean' is not assignable to parameter of type '(value: LLMAction, index: number, obj: LLMAction[]) => unknown'.
+      Types of parameters 'a' and 'value' are incompatible.
+        Type 'LLMAction' is not assignable to type '{ type: string; path: string; content?: string | undefined; }'.
+exit_code=2

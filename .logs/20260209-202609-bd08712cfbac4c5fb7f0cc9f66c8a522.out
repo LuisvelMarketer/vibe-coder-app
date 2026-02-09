@@ -1,0 +1,53 @@
+Attention: Next.js now collects completely anonymous telemetry regarding usage.
+This information is used to shape Next.js' roadmap and prioritize features.
+You can learn more, including how to opt-out if you'd not like to participate in this anonymous program, by visiting the following URL:
+https://nextjs.org/telemetry
+
+  ▲ Next.js 14.2.28
+  - Experiments (use with caution):
+    · outputFileTracingRoot
+
+   Creating an optimized production build ...
+ ✓ Compiled successfully
+   Skipping linting
+   Checking validity of types ...
+   Collecting page data ...
+   Generating static pages (0/9) ...
+   Generating static pages (2/9) 
+   Generating static pages (4/9) 
+   Generating static pages (6/9) 
+ ✓ Generating static pages (9/9)
+   Finalizing page optimization ...
+   Collecting build traces ...
+
+Route (app)                                            Size     First Load JS
+┌ ƒ /                                                  3.21 kB         156 kB
+├ ƒ /_not-found                                        873 B          88.3 kB
+├ ƒ /api/auth/login                                    0 B                0 B
+├ ƒ /api/auth/signup                                   0 B                0 B
+├ ƒ /api/chat                                          0 B                0 B
+├ ƒ /api/health                                        0 B                0 B
+├ ƒ /api/projects                                      0 B                0 B
+├ ƒ /api/projects/[id]                                 0 B                0 B
+├ ƒ /api/projects/[id]/export                          0 B                0 B
+├ ƒ /api/projects/[id]/files                           0 B                0 B
+├ ƒ /api/projects/[id]/files/batch                     0 B                0 B
+├ ƒ /api/projects/[id]/snapshots                       0 B                0 B
+├ ƒ /api/projects/[id]/snapshots/[snapshotId]/restore  0 B                0 B
+├ ƒ /auth/auth-error                                   175 B          96.3 kB
+├ ƒ /auth/callback                                     0 B                0 B
+├ ƒ /dashboard                                         8.4 kB          204 kB
+├ ƒ /login                                             2.13 kB         155 kB
+├ ƒ /project/[projectId]                               254 kB          450 kB
+└ ƒ /signup                                            2.69 kB         155 kB
++ First Load JS shared by all                          87.4 kB
+  ├ chunks/117-624f8520da67d191.js                     31.6 kB
+  ├ chunks/fd9d1056-c4304bac6a241f12.js                53.6 kB
+  └ other shared chunks (total)                        2.16 kB
+
+
+ƒ Middleware                                           74.4 kB
+
+ƒ  (Dynamic)  server-rendered on demand
+
+Successfully built app artifact
