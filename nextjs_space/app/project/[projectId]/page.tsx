@@ -4,12 +4,13 @@ import { useEffect, useState, use, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import { 
   Settings, History, Save, Loader2, Download, Rocket, 
-  PanelLeftClose, PanelLeft, FileCode, Eye 
+  PanelLeftClose, PanelLeft, FileCode, Eye, MessageSquare, X
 } from 'lucide-react'
 import { Navbar } from '@/components/navbar'
 import { FileTree } from '@/components/file-tree'
 import { PreviewPanel } from '@/components/preview/preview-panel'
 import { ChatPanel } from '@/components/chat/chat-panel'
+import { MultiFileEditor, type OpenFile } from '@/components/editor/multi-file-editor'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -20,16 +21,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import {
+  ResizablePanelGroup,
+  ResizablePanel,
+  ResizableHandle,
+} from '@/components/ui/resizable'
 import { toast } from 'sonner'
 
 interface Project {
@@ -46,16 +44,48 @@ interface Snapshot {
   created_at: string
 }
 
+const getLanguageFromPath = (path: string): string => {
+  const ext = path.split('.').pop()?.toLowerCase() || ''
+  const languageMap: Record<string, string> = {
+    ts: 'typescript',
+    tsx: 'typescript',
+    js: 'javascript',
+    jsx: 'javascript',
+    json: 'json',
+    css: 'css',
+    scss: 'scss',
+    html: 'html',
+    md: 'markdown',
+    yaml: 'yaml',
+    yml: 'yaml',
+    sql: 'sql',
+    py: 'python',
+    sh: 'shell',
+    bash: 'shell',
+    env: 'plaintext',
+    gitignore: 'plaintext',
+    prisma: 'prisma',
+  }
+  return languageMap[ext] || 'plaintext'
+}
+
 export default function ProjectPage({ params }: { params: Promise<{ projectId: string }> }) {
   const { projectId } = use(params)
   const router = useRouter()
   const [project, setProject] = useState<Project | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [showFileTree, setShowFileTree] = useState(true)
+  const [showChat, setShowChat] = useState(true)
   const [refreshTrigger, setRefreshTrigger] = useState(0)
-  const [selectedFile, setSelectedFile] = useState<{ path: string; content: string } | null>(null)
-  const [activeTab, setActiveTab] = useState<'preview' | 'code'>('preview')
+  const [activeTab, setActiveTab] = useState<'preview' | 'editor'>('preview')
   const [initialPrompt, setInitialPrompt] = useState<string | undefined>(undefined)
+  
+  // Multi-file editor state
+  const [openFiles, setOpenFiles] = useState<OpenFile[]>([])
+  const [activeFilePath, setActiveFilePath] = useState<string | null>(null)
+  
+  // AI modified files tracking
+  const [aiModifiedFiles, setAiModifiedFiles] = useState<Set<string>>(new Set())
   
   // Snapshot state
   const [snapshots, setSnapshots] = useState<Snapshot[]>([])
@@ -76,10 +106,32 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
   
   // Handle real-time file updates from chat for instant preview
   const handleRealtimeFileUpdate = useCallback((path: string, content: string) => {
+    // Update realtime files for Sandpack preview
     setRealtimeFiles(prev => {
       const newMap = new Map(prev)
       newMap.set(path, content)
       return newMap
+    })
+    
+    // Track AI modified files
+    setAiModifiedFiles(prev => new Set([...prev, path]))
+    
+    // If the file is currently open in the editor, update it
+    setOpenFiles(prev => {
+      const existingIndex = prev.findIndex(f => f.path === path)
+      if (existingIndex >= 0) {
+        const updated = [...prev]
+        updated[existingIndex] = {
+          ...updated[existingIndex],
+          content: content,
+          originalContent: content, // Reset original since AI changed it
+          isDirty: false,
+          isModifiedByAI: true,
+          aiModifiedAt: Date.now()
+        }
+        return updated
+      }
+      return prev
     })
   }, [])
 
@@ -135,16 +187,120 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
     }
   }, [showHistoryDialog, fetchSnapshots])
 
-  const handleFilesChanged = () => {
+  const handleFilesChanged = useCallback(() => {
     setRefreshTrigger(prev => prev + 1)
     // Clear realtime files when changes are committed to database
     setRealtimeFiles(new Map())
-  }
+    // Clear AI modified tracking
+    setAiModifiedFiles(new Set())
+  }, [])
 
-  const handleFileSelect = (path: string, content: string) => {
-    setSelectedFile({ path, content })
-    setActiveTab('code')
-  }
+  // File selection from FileTree
+  const handleFileSelect = useCallback((path: string, content: string) => {
+    setActiveTab('editor')
+    setActiveFilePath(path)
+    
+    // Check if file is already open
+    setOpenFiles(prev => {
+      const existingIndex = prev.findIndex(f => f.path === path)
+      if (existingIndex >= 0) {
+        return prev
+      }
+      
+      // Add new file to open files
+      return [...prev, {
+        path,
+        content,
+        originalContent: content,
+        language: getLanguageFromPath(path),
+        isDirty: false,
+        isModifiedByAI: aiModifiedFiles.has(path)
+      }]
+    })
+  }, [aiModifiedFiles])
+
+  // Handle file content change in editor
+  const handleFileChange = useCallback((path: string, content: string) => {
+    setOpenFiles(prev => prev.map(f => {
+      if (f.path === path) {
+        return {
+          ...f,
+          content,
+          isDirty: content !== f.originalContent,
+          isModifiedByAI: false // User is now editing, clear AI flag
+        }
+      }
+      return f
+    }))
+    
+    // Update realtime files for instant Sandpack preview
+    setRealtimeFiles(prev => {
+      const newMap = new Map(prev)
+      newMap.set(path, content)
+      return newMap
+    })
+  }, [])
+
+  // Handle file save
+  const handleFileSave = useCallback(async (path: string, content: string) => {
+    try {
+      const response = await fetch(`/api/projects/${projectId}/files`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          file_path: path,
+          file_content: content
+        })
+      })
+      
+      if (response.ok) {
+        // Update open file state
+        setOpenFiles(prev => prev.map(f => {
+          if (f.path === path) {
+            return {
+              ...f,
+              originalContent: content,
+              isDirty: false
+            }
+          }
+          return f
+        }))
+        
+        // Trigger preview refresh
+        setRefreshTrigger(prev => prev + 1)
+      }
+    } catch (error) {
+      console.error('Failed to save file:', error)
+      throw error
+    }
+  }, [projectId])
+
+  // Handle file close
+  const handleFileClose = useCallback((path: string) => {
+    setOpenFiles(prev => {
+      const filtered = prev.filter(f => f.path !== path)
+      
+      // If closing active file, switch to another open file or null
+      if (path === activeFilePath) {
+        const newActive = filtered.length > 0 ? filtered[filtered.length - 1].path : null
+        setActiveFilePath(newActive)
+        if (!newActive) {
+          setActiveTab('preview')
+        }
+      }
+      
+      return filtered
+    })
+  }, [activeFilePath])
+
+  // Handle AI modification acknowledged
+  const handleAIModificationAcknowledged = useCallback((path: string) => {
+    setAiModifiedFiles(prev => {
+      const next = new Set(prev)
+      next.delete(path)
+      return next
+    })
+  }, [])
 
   const handleSaveSnapshot = async () => {
     if (!snapshotName.trim()) return
@@ -184,6 +340,9 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
       if (data.success) {
         setShowHistoryDialog(false)
         setRefreshTrigger(prev => prev + 1)
+        // Close all open files
+        setOpenFiles([])
+        setActiveFilePath(null)
         toast.success('Proyecto restaurado correctamente')
       }
     } catch (error) {
@@ -255,6 +414,28 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
           </Badge>
         </div>
         <div className="flex items-center gap-2">
+          {/* View Toggle */}
+          <div className="flex items-center border border-border rounded-md overflow-hidden mr-2">
+            <Button
+              variant={activeTab === 'preview' ? 'secondary' : 'ghost'}
+              size="sm"
+              onClick={() => setActiveTab('preview')}
+              className="rounded-none gap-1.5 h-8"
+            >
+              <Eye className="h-3.5 w-3.5" />
+              Preview
+            </Button>
+            <Button
+              variant={activeTab === 'editor' ? 'secondary' : 'ghost'}
+              size="sm"
+              onClick={() => setActiveTab('editor')}
+              className="rounded-none gap-1.5 h-8"
+            >
+              <FileCode className="h-3.5 w-3.5" />
+              Editor
+            </Button>
+          </div>
+          
           <Button
             variant="outline"
             size="sm"
@@ -285,7 +466,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
             ) : (
               <Download className="h-4 w-4" />
             )}
-            Exportar ZIP
+            ZIP
           </Button>
           <Button
             variant="default"
@@ -296,59 +477,39 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
             <Rocket className="h-4 w-4" />
             Deploy
           </Button>
+          <Button
+            variant={showChat ? 'secondary' : 'ghost'}
+            size="icon"
+            onClick={() => setShowChat(!showChat)}
+            className="h-8 w-8 lg:flex hidden"
+          >
+            <MessageSquare className="h-4 w-4" />
+          </Button>
         </div>
       </div>
 
       <div className="flex-1 flex overflow-hidden">
-        {/* File Tree Sidebar */}
-        {showFileTree && (
-          <div className="w-56 flex-shrink-0 border-r border-border">
-            <FileTree 
-              projectId={projectId}
-              onFileSelect={handleFileSelect}
-              onRefresh={handleFilesChanged}
-              refreshTrigger={refreshTrigger}
-            />
-          </div>
-        )}
+        <ResizablePanelGroup direction="horizontal">
+          {/* File Tree Sidebar */}
+          {showFileTree && (
+            <>
+              <ResizablePanel defaultSize={15} minSize={10} maxSize={25}>
+                <FileTree 
+                  projectId={projectId}
+                  activeFilePath={activeFilePath}
+                  onFileSelect={handleFileSelect}
+                  onRefresh={handleFilesChanged}
+                  aiModifiedFiles={aiModifiedFiles}
+                  externalFiles={realtimeFiles}
+                />
+              </ResizablePanel>
+              <ResizableHandle withHandle />
+            </>
+          )}
 
-        {/* Main Content */}
-        <div className="flex-1 flex overflow-hidden">
-          {/* Preview/Code Panel */}
-          <div className="flex-1 min-w-0 flex flex-col">
-            {/* Tab Switcher for mobile */}
-            <div className="lg:hidden flex items-center gap-2 p-2 border-b border-border">
-              <Button
-                variant={activeTab === 'preview' ? 'default' : 'ghost'}
-                size="sm"
-                onClick={() => setActiveTab('preview')}
-                className="gap-2"
-              >
-                <Eye className="h-4 w-4" />
-                Preview
-              </Button>
-              <Button
-                variant={activeTab === 'code' ? 'default' : 'ghost'}
-                size="sm"
-                onClick={() => setActiveTab('code')}
-                className="gap-2"
-              >
-                <FileCode className="h-4 w-4" />
-                Código
-              </Button>
-            </div>
-            
-            {/* Desktop: Always show preview */}
-            <div className="hidden lg:flex flex-1">
-              <PreviewPanel 
-                projectId={projectId} 
-                refreshTrigger={refreshTrigger}
-                realtimeFiles={realtimeFiles}
-              />
-            </div>
-            
-            {/* Mobile: Show based on tab */}
-            <div className="flex-1 lg:hidden">
+          {/* Main Content - Preview/Editor */}
+          <ResizablePanel defaultSize={showChat ? 55 : 70}>
+            <div className="h-full flex flex-col">
               {activeTab === 'preview' ? (
                 <PreviewPanel 
                   projectId={projectId} 
@@ -356,37 +517,47 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
                   realtimeFiles={realtimeFiles}
                 />
               ) : (
-                <div className="h-full bg-[#0d1117] p-4">
-                  {selectedFile ? (
-                    <div>
-                      <div className="text-xs text-muted-foreground mb-2 font-mono">
-                        {selectedFile.path}
-                      </div>
-                      <pre className="text-sm text-gray-300 overflow-auto">
-                        <code>{selectedFile.content}</code>
-                      </pre>
-                    </div>
-                  ) : (
-                    <div className="text-center text-muted-foreground">
-                      Selecciona un archivo del árbol
-                    </div>
-                  )}
-                </div>
+                <MultiFileEditor
+                  projectId={projectId}
+                  openFiles={openFiles}
+                  activeFilePath={activeFilePath}
+                  onFileChange={handleFileChange}
+                  onFileSave={handleFileSave}
+                  onFileClose={handleFileClose}
+                  onActiveFileChange={setActiveFilePath}
+                  aiModifiedFiles={aiModifiedFiles}
+                  onAIModificationAcknowledged={handleAIModificationAcknowledged}
+                />
               )}
             </div>
-          </div>
+          </ResizablePanel>
 
           {/* Chat Panel */}
-          <div className="w-96 flex-shrink-0 hidden lg:block">
-            <ChatPanel 
-              projectId={projectId}
-              onFilesChanged={handleFilesChanged}
-              onRealtimeFileUpdate={handleRealtimeFileUpdate}
-              initialPrompt={initialPrompt}
-            />
-          </div>
-        </div>
+          {showChat && (
+            <>
+              <ResizableHandle withHandle />
+              <ResizablePanel defaultSize={30} minSize={20} maxSize={45}>
+                <ChatPanel 
+                  projectId={projectId}
+                  onFilesChanged={handleFilesChanged}
+                  onRealtimeFileUpdate={handleRealtimeFileUpdate}
+                  initialPrompt={initialPrompt}
+                />
+              </ResizablePanel>
+            </>
+          )}
+        </ResizablePanelGroup>
       </div>
+
+      {/* Mobile Chat Button */}
+      <Button
+        variant="default"
+        size="icon"
+        className="fixed bottom-4 right-4 h-14 w-14 rounded-full shadow-lg lg:hidden bg-violet-600 hover:bg-violet-700"
+        onClick={() => setShowChat(!showChat)}
+      >
+        {showChat ? <X className="h-6 w-6" /> : <MessageSquare className="h-6 w-6" />}
+      </Button>
 
       {/* Save Snapshot Dialog */}
       <Dialog open={showSnapshotDialog} onOpenChange={setShowSnapshotDialog}>
