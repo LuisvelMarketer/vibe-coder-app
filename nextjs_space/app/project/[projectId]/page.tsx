@@ -80,19 +80,19 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
   // Real-time preview files from chat
   const [realtimeFiles, setRealtimeFiles] = useState<Map<string, string>>(new Map())
   
+  // Self-Healing state
+  const [autoFixMessage, setAutoFixMessage] = useState<string | undefined>(undefined)
+  
   // Handle real-time file updates from chat for instant preview
   const handleRealtimeFileUpdate = useCallback((path: string, content: string) => {
-    // Update realtime files for Sandpack preview
     setRealtimeFiles(prev => {
       const newMap = new Map(prev)
       newMap.set(path, content)
       return newMap
     })
     
-    // Track AI modified files
     setAiModifiedFiles(prev => new Set([...prev, path]))
     
-    // If the file is currently open in the editor, update it
     setOpenFiles(prev => {
       const existingIndex = prev.findIndex(f => f.path === path)
       if (existingIndex >= 0) {
@@ -109,6 +109,20 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
       }
       return prev
     })
+  }, [])
+
+  // Handle Self-Healing: Preview sends error to AI
+  const handleAutoFix = useCallback((errorMessage: string) => {
+    // Only trigger if chat is visible, otherwise show it first
+    if (!showChat) {
+      setShowChat(true)
+    }
+    setAutoFixMessage(errorMessage)
+  }, [showChat])
+
+  const handleAutoFixComplete = useCallback(() => {
+    // Clear the auto-fix message after it's been processed
+    setAutoFixMessage(undefined)
   }, [])
 
   // Check for initial prompt from OmniChat
@@ -164,7 +178,6 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
     setActiveTab('preview')
   }, [])
 
-  // File selection from FileTree
   const handleFileSelect = useCallback((path: string, content: string) => {
     setActiveTab('editor')
     setActiveFilePath(path)
@@ -186,7 +199,6 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
     })
   }, [aiModifiedFiles])
 
-  // Handle file content change in editor
   const handleFileChange = useCallback((path: string, content: string) => {
     setOpenFiles(prev => prev.map(f => {
       if (f.path === path) {
@@ -207,7 +219,6 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
     })
   }, [])
 
-  // Handle file save
   const handleFileSave = useCallback(async (path: string, content: string) => {
     try {
       const response = await fetch(`/api/projects/${projectId}/files`, {
@@ -239,7 +250,6 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
     }
   }, [projectId])
 
-  // Handle file close
   const handleFileClose = useCallback((path: string) => {
     setOpenFiles(prev => {
       const filtered = prev.filter(f => f.path !== path)
@@ -256,7 +266,6 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
     })
   }, [activeFilePath])
 
-  // Handle AI modification acknowledged
   const handleAIModificationAcknowledged = useCallback((path: string) => {
     setAiModifiedFiles(prev => {
       const next = new Set(prev)
@@ -265,7 +274,6 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
     })
   }, [])
 
-  // Quick save snapshot
   const handleQuickSave = async () => {
     try {
       const timestamp = new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })
@@ -400,6 +408,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
                   projectId={projectId} 
                   refreshTrigger={refreshTrigger}
                   realtimeFiles={realtimeFiles}
+                  onAutoFix={handleAutoFix}
                 />
               ) : (
                 <MultiFileEditor
@@ -428,6 +437,8 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
                   onRealtimeFileUpdate={handleRealtimeFileUpdate}
                   initialPrompt={initialPrompt}
                   onSnapshotCreated={handleSnapshotCreated}
+                  autoFixMessage={autoFixMessage}
+                  onAutoFixComplete={handleAutoFixComplete}
                 />
               </ResizablePanel>
             </>

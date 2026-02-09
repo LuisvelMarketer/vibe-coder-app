@@ -20,6 +20,8 @@ interface ChatPanelProps {
   initialPrompt?: string
   autoApplyChanges?: boolean // When true, auto-apply changes without diff viewer
   onSnapshotCreated?: () => void // Called when auto-snapshot is created
+  autoFixMessage?: string // Message from Self-Healing system to auto-fix errors
+  onAutoFixComplete?: () => void // Called when auto-fix is complete
 }
 
 export function ChatPanel({ 
@@ -29,7 +31,9 @@ export function ChatPanel({
   onRealtimeFileUpdate, 
   initialPrompt,
   autoApplyChanges = false,
-  onSnapshotCreated
+  onSnapshotCreated,
+  autoFixMessage,
+  onAutoFixComplete
 }: ChatPanelProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [input, setInput] = useState('')
@@ -140,6 +144,19 @@ export function ChatPanel({
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasProcessedInitialPrompt, input, initialPrompt, isLoading, messages.length])
+
+  // Auto-fix effect: When Self-Healing sends an error message, automatically process it
+  useEffect(() => {
+    if (autoFixMessage && projectId && !isLoading) {
+      // Add a small delay to allow UI to update
+      const timer = setTimeout(() => {
+        handleSendMessage(autoFixMessage)
+        onAutoFixComplete?.()
+      }, 500)
+      return () => clearTimeout(timer)
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoFixMessage, projectId])
 
   const scrollToBottom = useCallback(() => {
     if (scrollRef.current) {
