@@ -1,25 +1,39 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { useTheme } from 'next-themes'
-import { Code2, Sun, Moon, User, LogOut, ChevronDown } from 'lucide-react'
 import Link from 'next/link'
+import { useRouter, usePathname } from 'next/navigation'
+import { Moon, Sun, LogOut, User, LayoutDashboard, Menu } from 'lucide-react'
+import { useTheme } from 'next-themes'
+import { Button } from '@/components/ui/button'
+import { AuraLogo } from '@/components/aura-logo'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { createClient } from '@/lib/supabase/client'
 import type { User as SupabaseUser } from '@supabase/supabase-js'
 
 export function Navbar() {
   const { theme, setTheme } = useTheme()
+  const router = useRouter()
+  const pathname = usePathname()
   const [user, setUser] = useState<SupabaseUser | null>(null)
-  const [showDropdown, setShowDropdown] = useState(false)
   const [mounted, setMounted] = useState(false)
 
   useEffect(() => {
     setMounted(true)
     const supabase = createClient()
     
-    supabase.auth.getUser().then(({ data: { user } }) => {
+    const getUser = async () => {
+      const { data: { user } } = await supabase.auth.getUser()
       setUser(user)
-    })
+    }
+    
+    getUser()
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       setUser(session?.user ?? null)
@@ -31,85 +45,89 @@ export function Navbar() {
   const handleSignOut = async () => {
     const supabase = createClient()
     await supabase.auth.signOut()
-    window.location.href = '/'
+    router.push('/')
   }
 
+  const isAuthPage = pathname === '/login' || pathname === '/signup'
+
   return (
-    <nav className="sticky top-0 z-50 h-14 bg-slate-900/80 dark:bg-slate-900/90 backdrop-blur-sm border-b border-slate-700/50">
-      <div className="h-full max-w-[1920px] mx-auto px-4 flex items-center justify-between">
-        <Link href="/" className="flex items-center gap-2 group">
-          <div className="p-1.5 rounded-lg bg-blue-500/10 group-hover:bg-blue-500/20 transition-colors">
-            <Code2 className="w-6 h-6 text-blue-400" />
-          </div>
-          <span className="text-xl font-bold text-white">Vibe Coding</span>
-        </Link>
+    <nav className="sticky top-0 z-50 aura-glass border-b border-white/5">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="flex items-center justify-between h-16">
+          {/* Logo */}
+          <Link href="/" className="flex items-center gap-3 group">
+            <AuraLogo size="md" showGlow={true} />
+            <span className="text-xl font-bold aura-gradient-text">
+              Aura
+            </span>
+          </Link>
 
-        <div className="flex items-center gap-3">
-          {mounted && (
-            <button
-              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-              className="p-2 rounded-lg hover:bg-slate-700/50 transition-colors"
-              aria-label="Toggle theme"
-            >
-              {theme === 'dark' ? (
-                <Sun className="w-5 h-5 text-slate-300" />
-              ) : (
-                <Moon className="w-5 h-5 text-slate-300" />
-              )}
-            </button>
-          )}
-
-          {user ? (
-            <div className="relative">
-              <button
-                onClick={() => setShowDropdown(!showDropdown)}
-                className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-700/50 transition-colors"
+          {/* Right side */}
+          <div className="flex items-center gap-3">
+            {/* Theme Toggle */}
+            {mounted && (
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+                className="h-9 w-9 rounded-lg hover:bg-white/5"
               >
-                <div className="w-8 h-8 rounded-full bg-blue-500/20 flex items-center justify-center">
-                  <User className="w-4 h-4 text-blue-400" />
-                </div>
-                <span className="text-sm text-slate-300 hidden sm:inline truncate max-w-[150px]">
-                  {user?.email}
-                </span>
-                <ChevronDown className="w-4 h-4 text-slate-400" />
-              </button>
+                {theme === 'dark' ? (
+                  <Sun className="h-4 w-4 text-aura-cyan" />
+                ) : (
+                  <Moon className="h-4 w-4 text-aura-indigo" />
+                )}
+              </Button>
+            )}
 
-              {showDropdown && (
-                <div className="absolute right-0 mt-2 w-48 py-2 bg-slate-800 border border-slate-700 rounded-lg shadow-xl">
-                  <Link
-                    href="/dashboard"
-                    className="flex items-center gap-2 px-4 py-2 text-sm text-slate-300 hover:bg-slate-700/50"
-                    onClick={() => setShowDropdown(false)}
+            {/* User Menu */}
+            {user ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button 
+                    variant="ghost" 
+                    className="h-9 gap-2 px-3 rounded-lg hover:bg-white/5 aura-glass"
                   >
-                    <Code2 className="w-4 h-4" />
-                    Dashboard
-                  </Link>
-                  <button
+                    <div className="h-6 w-6 rounded-full bg-gradient-to-br from-aura-indigo to-aura-cyan flex items-center justify-center">
+                      <User className="h-3.5 w-3.5 text-white" />
+                    </div>
+                    <span className="text-sm text-gray-300 hidden sm:inline-block max-w-[120px] truncate">
+                      {user.email}
+                    </span>
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-56 aura-glass border-white/10">
+                  <DropdownMenuItem asChild>
+                    <Link href="/dashboard" className="flex items-center gap-2 cursor-pointer">
+                      <LayoutDashboard className="h-4 w-4 text-aura-indigo" />
+                      <span>Dashboard</span>
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator className="bg-white/10" />
+                  <DropdownMenuItem 
                     onClick={handleSignOut}
-                    className="w-full flex items-center gap-2 px-4 py-2 text-sm text-red-400 hover:bg-slate-700/50"
+                    className="flex items-center gap-2 cursor-pointer text-red-400 focus:text-red-400"
                   >
-                    <LogOut className="w-4 h-4" />
-                    Sign Out
+                    <LogOut className="h-4 w-4" />
+                    <span>Cerrar sesión</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : !isAuthPage && (
+              <div className="flex items-center gap-2">
+                <Link href="/login">
+                  <Button variant="ghost" className="h-9 px-4 text-sm hover:bg-white/5">
+                    Iniciar sesión
+                  </Button>
+                </Link>
+                <Link href="/signup">
+                  <button className="aura-btn-primary h-9 px-4 text-sm">
+                    <span>Comenzar</span>
                   </button>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="flex items-center gap-2">
-              <Link
-                href="/login"
-                className="px-4 py-2 text-sm text-slate-300 hover:text-white transition-colors"
-              >
-                Log In
-              </Link>
-              <Link
-                href="/signup"
-                className="px-4 py-2 text-sm bg-blue-500 hover:bg-blue-600 text-white rounded-lg transition-colors"
-              >
-                Sign Up
-              </Link>
-            </div>
-          )}
+                </Link>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </nav>

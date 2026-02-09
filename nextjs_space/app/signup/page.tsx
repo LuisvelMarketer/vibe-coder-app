@@ -1,40 +1,44 @@
 'use client'
 
 import { useState } from 'react'
-import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { Code2, Mail, Lock, Loader2, Eye, EyeOff, ArrowLeft, CheckCircle } from 'lucide-react'
+import { Eye, EyeOff, Loader2, Mail, Lock, CheckCircle2, XCircle } from 'lucide-react'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { AuraLogo } from '@/components/aura-logo'
 import { createClient } from '@/lib/supabase/client'
+
+const passwordRequirements = [
+  { regex: /.{8,}/, label: 'Mínimo 8 caracteres' },
+  { regex: /[A-Z]/, label: 'Una mayúscula' },
+  { regex: /[a-z]/, label: 'Una minúscula' },
+  { regex: /[0-9]/, label: 'Un número' },
+]
 
 export default function SignupPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
-  const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState(false)
-  const router = useRouter()
+  const [isLoading, setIsLoading] = useState(false)
 
-  const passwordRequirements = [
-    { label: 'Mínimo 8 caracteres', valid: password.length >= 8 },
-    { label: 'Al menos una mayúscula', valid: /[A-Z]/.test(password) },
-    { label: 'Al menos una minúscula', valid: /[a-z]/.test(password) },
-    { label: 'Al menos un número', valid: /[0-9]/.test(password) },
-  ]
+  const checkRequirement = (regex: RegExp) => regex.test(password)
+  const allRequirementsMet = passwordRequirements.every(req => checkRequirement(req.regex))
+  const passwordsMatch = password === confirmPassword && password.length > 0
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError('')
 
-    if (password !== confirmPassword) {
-      setError('Las contraseñas no coinciden')
+    if (!allRequirementsMet) {
+      setError('La contraseña no cumple los requisitos')
       return
     }
 
-    const allValid = passwordRequirements.every(r => r.valid)
-    if (!allValid) {
-      setError('La contraseña no cumple los requisitos')
+    if (password !== confirmPassword) {
+      setError('Las contraseñas no coinciden')
       return
     }
 
@@ -57,7 +61,7 @@ export default function SignupPage() {
 
       setSuccess(true)
     } catch {
-      setError('Something went wrong. Please try again.')
+      setError('Error al crear cuenta')
     } finally {
       setIsLoading(false)
     }
@@ -65,148 +69,144 @@ export default function SignupPage() {
 
   if (success) {
     return (
-      <div className="min-h-screen bg-gradient-to-b from-slate-900 via-slate-900 to-slate-800 flex items-center justify-center px-4">
+      <div className="min-h-screen flex items-center justify-center p-4">
         <div className="w-full max-w-md text-center">
-          <div className="w-20 h-20 mx-auto mb-6 rounded-full bg-green-500/10 flex items-center justify-center">
-            <CheckCircle className="w-10 h-10 text-green-400" />
+          <div className="p-8 rounded-2xl aura-glass aura-border-gradient">
+            <div className="w-16 h-16 rounded-full bg-green-500/20 flex items-center justify-center mx-auto mb-6">
+              <CheckCircle2 className="h-8 w-8 text-green-400" />
+            </div>
+            <h2 className="text-2xl font-bold text-white mb-3">Revisa tu email</h2>
+            <p className="text-gray-400 mb-6">
+              Hemos enviado un enlace de confirmación a <span className="text-aura-cyan">{email}</span>
+            </p>
+            <Link href="/login">
+              <button className="aura-btn-primary w-full h-12">
+                <span>Ir a Iniciar Sesión</span>
+              </button>
+            </Link>
           </div>
-          <h1 className="text-2xl font-bold text-white mb-4">Revisa tu Email</h1>
-          <p className="text-slate-400 mb-8">
-            Hemos enviado un enlace de confirmación a <strong className="text-white">{email}</strong>
-          </p>
-          <Link
-            href="/login"
-            className="inline-flex items-center gap-2 px-6 py-3 bg-blue-500 hover:bg-blue-600 text-white font-medium rounded-xl transition-colors"
-          >
-            Ir a Iniciar Sesión
-          </Link>
         </div>
       </div>
     )
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-slate-900 via-slate-900 to-slate-800 flex items-center justify-center px-4 py-12">
+    <div className="min-h-screen flex items-center justify-center p-4">
       <div className="w-full max-w-md">
-        <Link
-          href="/"
-          className="inline-flex items-center gap-2 text-slate-400 hover:text-white mb-8 transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          Volver al inicio
-        </Link>
+        {/* Logo */}
+        <div className="flex justify-center mb-8">
+          <Link href="/" className="flex items-center gap-3">
+            <AuraLogo size="lg" showGlow={true} />
+            <span className="text-2xl font-bold aura-gradient-text">Aura</span>
+          </Link>
+        </div>
 
-        <div className="bg-slate-800/50 border border-slate-700/50 rounded-2xl p-8">
-          <div className="flex items-center gap-3 mb-8">
-            <div className="p-2 rounded-xl bg-blue-500/10">
-              <Code2 className="w-8 h-8 text-blue-400" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold text-white">Crear Cuenta</h1>
-              <p className="text-sm text-slate-400">Únete a Vibe Coding</p>
-            </div>
+        {/* Card */}
+        <div className="p-8 rounded-2xl aura-glass aura-border-gradient">
+          <div className="text-center mb-8">
+            <h1 className="text-2xl font-bold text-white mb-2">Crear Cuenta</h1>
+            <p className="text-gray-400">Comienza a crear con IA hoy</p>
           </div>
 
-          {error && (
-            <div className="mb-6 p-4 bg-red-500/10 border border-red-500/30 rounded-xl text-sm text-red-400">
-              {error}
-            </div>
-          )}
-
           <form onSubmit={handleSubmit} className="space-y-5">
-            <div>
-              <label className="block text-sm font-medium text-slate-300 mb-2">
-                Email
-              </label>
+            <div className="space-y-2">
+              <Label htmlFor="email" className="text-gray-300">Email</Label>
               <div className="relative">
-                <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
-                <input
+                <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-500" />
+                <Input
+                  id="email"
                   type="email"
+                  placeholder="tu@email.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="tu@email.com"
+                  className="pl-10 h-12 bg-white/5 border-white/10 focus:border-aura-indigo aura-input-focus"
                   required
-                  className="w-full pl-12 pr-4 py-3 bg-slate-700/50 border border-slate-600 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-transparent"
                 />
               </div>
             </div>
 
-            <div>
-              <label className="block text-sm font-medium text-slate-300 mb-2">
-                Contraseña
-              </label>
+            <div className="space-y-2">
+              <Label htmlFor="password" className="text-gray-300">Contraseña</Label>
               <div className="relative">
-                <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
-                <input
+                <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-500" />
+                <Input
+                  id="password"
                   type={showPassword ? 'text' : 'password'}
+                  placeholder="••••••••"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
+                  className="pl-10 pr-10 h-12 bg-white/5 border-white/10 focus:border-aura-indigo aura-input-focus"
                   required
-                  className="w-full pl-12 pr-12 py-3 bg-slate-700/50 border border-slate-600 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-transparent"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-300"
                 >
-                  {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
               </div>
               
+              {/* Password Requirements */}
               {password && (
-                <div className="mt-3 space-y-1">
+                <div className="mt-3 p-3 rounded-lg bg-white/5 space-y-2">
                   {passwordRequirements.map((req, i) => (
-                    <div key={i} className="flex items-center gap-2 text-xs">
-                      <div className={`w-1.5 h-1.5 rounded-full ${req.valid ? 'bg-green-400' : 'bg-slate-500'}`} />
-                      <span className={req.valid ? 'text-green-400' : 'text-slate-500'}>{req.label}</span>
+                    <div key={i} className="flex items-center gap-2 text-sm">
+                      {checkRequirement(req.regex) ? (
+                        <CheckCircle2 className="h-4 w-4 text-green-400" />
+                      ) : (
+                        <XCircle className="h-4 w-4 text-gray-500" />
+                      )}
+                      <span className={checkRequirement(req.regex) ? 'text-green-400' : 'text-gray-500'}>
+                        {req.label}
+                      </span>
                     </div>
                   ))}
                 </div>
               )}
             </div>
 
-            <div>
-              <label className="block text-sm font-medium text-slate-300 mb-2">
-                Confirmar Contraseña
-              </label>
+            <div className="space-y-2">
+              <Label htmlFor="confirmPassword" className="text-gray-300">Confirmar Contraseña</Label>
               <div className="relative">
-                <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
-                <input
+                <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-500" />
+                <Input
+                  id="confirmPassword"
                   type={showPassword ? 'text' : 'password'}
+                  placeholder="••••••••"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="••••••••"
+                  className={`pl-10 h-12 bg-white/5 border-white/10 focus:border-aura-indigo aura-input-focus ${
+                    confirmPassword && (passwordsMatch ? 'border-green-500/50' : 'border-red-500/50')
+                  }`}
                   required
-                  className="w-full pl-12 pr-4 py-3 bg-slate-700/50 border border-slate-600 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-transparent"
                 />
               </div>
-              {confirmPassword && password !== confirmPassword && (
-                <p className="mt-2 text-xs text-red-400">Las contraseñas no coinciden</p>
-              )}
             </div>
+
+            {error && (
+              <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/20">
+                <p className="text-sm text-red-400">{error}</p>
+              </div>
+            )}
 
             <button
               type="submit"
-              disabled={isLoading}
-              className="w-full flex items-center justify-center gap-2 py-3 bg-blue-500 hover:bg-blue-600 disabled:bg-slate-600 disabled:cursor-not-allowed text-white font-medium rounded-xl transition-colors"
+              disabled={isLoading || !allRequirementsMet || !passwordsMatch}
+              className="w-full aura-btn-primary h-12 text-base disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {isLoading ? (
-                <>
-                  <Loader2 className="w-5 h-5 animate-spin" />
-                  Creando cuenta...
-                </>
-              ) : (
-                'Crear Cuenta'
-              )}
+              <span className="flex items-center justify-center gap-2">
+                {isLoading && <Loader2 className="h-4 w-4 animate-spin" />}
+                {isLoading ? 'Creando cuenta...' : 'Crear Cuenta'}
+              </span>
             </button>
           </form>
 
           <div className="mt-6 text-center">
-            <p className="text-slate-400 text-sm">
+            <p className="text-gray-400">
               ¿Ya tienes cuenta?{' '}
-              <Link href="/login" className="text-blue-400 hover:text-blue-300 font-medium">
-                Inicia Sesión
+              <Link href="/login" className="text-aura-cyan hover:text-aura-indigo transition-colors">
+                Iniciar sesión
               </Link>
             </p>
           </div>
