@@ -5,21 +5,15 @@ import { rateLimit, getRateLimitKey } from '@/lib/rate-limit'
 
 export const dynamic = 'force-dynamic'
 
-// GET /api/projects/[id]/files - List project files
-export async function GET(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  try {
-    const { id } = await params
-    const uuidValidation = uuidSchema.safeParse(id)
-    if (!uuidValidation.success) {
-      return NextResponse.json(
-        { success: false, error: 'Invalid project ID' },
-        { status: 400 }
-      )
-    }
+interface RouteParams {
+  params: Promise<{ id: string }>
+}
 
+// GET /api/projects/[id]/files - Get all files for a project
+export async function GET(request: NextRequest, { params }: RouteParams) {
+  try {
+    const { id: projectId } = await params
+    
     const ip = request.headers.get('x-forwarded-for') ?? request.headers.get('x-real-ip')
     const rateLimitResult = rateLimit(getRateLimitKey(ip), { windowMs: 60000, maxRequests: 100 })
     
@@ -30,6 +24,14 @@ export async function GET(
       )
     }
 
+    const uuidValidation = uuidSchema.safeParse(projectId)
+    if (!uuidValidation.success) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid project ID format' },
+        { status: 400 }
+      )
+    }
+
     const supabase = await createClient()
     const { data: { user }, error: authError } = await supabase.auth.getUser()
 
@@ -44,7 +46,7 @@ export async function GET(
     const { data: project } = await supabase
       .from('projects')
       .select('id')
-      .eq('id', id)
+      .eq('id', projectId)
       .eq('user_id', user.id)
       .single()
 
@@ -55,22 +57,21 @@ export async function GET(
       )
     }
 
-    const { data, error } = await supabase
+    const { data: files, error } = await supabase
       .from('project_files')
       .select('*')
-      .eq('project_id', id)
-      .eq('user_id', user.id)
+      .eq('project_id', projectId)
       .order('file_path', { ascending: true })
 
     if (error) {
-      console.error('Error fetching files:', error)
+      console.error('Get files error:', error)
       return NextResponse.json(
         { success: false, error: 'Failed to fetch files' },
         { status: 500 }
       )
     }
 
-    return NextResponse.json({ success: true, data })
+    return NextResponse.json({ success: true, data: files })
   } catch (error) {
     console.error('Files GET error:', error)
     return NextResponse.json(
@@ -80,28 +81,26 @@ export async function GET(
   }
 }
 
-// POST /api/projects/[id]/files - Create new file
-export async function POST(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+// POST /api/projects/[id]/files - Create or update a file
+export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
-    const { id } = await params
-    const uuidValidation = uuidSchema.safeParse(id)
-    if (!uuidValidation.success) {
-      return NextResponse.json(
-        { success: false, error: 'Invalid project ID' },
-        { status: 400 }
-      )
-    }
-
+    const { id: projectId } = await params
+    
     const ip = request.headers.get('x-forwarded-for') ?? request.headers.get('x-real-ip')
-    const rateLimitResult = rateLimit(getRateLimitKey(ip), { windowMs: 60000, maxRequests: 50 })
+    const rateLimitResult = rateLimit(getRateLimitKey(ip), { windowMs: 60000, maxRequests: 100 })
     
     if (!rateLimitResult.success) {
       return NextResponse.json(
         { success: false, error: 'Rate limit exceeded' },
         { status: 429 }
+      )
+    }
+
+    const uuidValidation = uuidSchema.safeParse(projectId)
+    if (!uuidValidation.success) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid project ID format' },
+        { status: 400 }
       )
     }
 
@@ -112,21 +111,6 @@ export async function POST(
       return NextResponse.json(
         { success: false, error: 'Unauthorized' },
         { status: 401 }
-      )
-    }
-
-    // Verify project ownership
-    const { data: project } = await supabase
-      .from('projects')
-      .select('id')
-      .eq('id', id)
-      .eq('user_id', user.id)
-      .single()
-
-    if (!project) {
-      return NextResponse.json(
-        { success: false, error: 'Project not found' },
-        { status: 404 }
       )
     }
 
@@ -142,49 +126,167 @@ export async function POST(
 
     const { file_path, file_content } = validation.data
 
-    // Check for duplicate file path
-    const { data: existing } = await supabase
-      .from('project_files')
+    // Verify project ownership
+    const { data: project } = await supabase
+      .from('projects')
       .select('id')
-      .eq('project_id', id)
-      .eq('file_path', file_path)
+      .eq('id', projectId)
+      .eq('user_id', user.id)
       .single()
 
-    if (existing) {
+    if (!project) {
       return NextResponse.json(
-        { success: false, error: 'File already exists at this path' },
-        { status: 409 }
+        { success: false, error: 'Project not found' },
+        { status: 404 }
       )
     }
 
-    const { data, error } = await supabase
+    // Check if file exists - upsert logic
+    const { data: existingFile } = await supabase
       .from('project_files')
-      .insert({
-        project_id: id,
-        user_id: user.id,
-        file_path,
-        file_content,
-      })
-      .select()
+      .select('id')
+      .eq('project_id', projectId)
+      .eq('file_path', file_path)
       .single()
 
-    if (error) {
-      console.error('Error creating file:', error)
+    let result
+    if (existingFile) {
+      // Update existing file
+      const { data, error } = await supabase
+        .from('project_files')
+        .update({
+          file_content,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', existingFile.id)
+        .select()
+        .single()
+
+      if (error) {
+        console.error('Update file error:', error)
+        return NextResponse.json(
+          { success: false, error: 'Failed to update file' },
+          { status: 500 }
+        )
+      }
+      result = data
+    } else {
+      // Create new file
+      const { data, error } = await supabase
+        .from('project_files')
+        .insert({
+          project_id: projectId,
+          user_id: user.id,
+          file_path,
+          file_content
+        })
+        .select()
+        .single()
+
+      if (error) {
+        console.error('Create file error:', error)
+        return NextResponse.json(
+          { success: false, error: 'Failed to create file' },
+          { status: 500 }
+        )
+      }
+      result = data
+    }
+
+    // Update project's updated_at
+    await supabase
+      .from('projects')
+      .update({ updated_at: new Date().toISOString() })
+      .eq('id', projectId)
+
+    return NextResponse.json({ 
+      success: true, 
+      data: result,
+      action: existingFile ? 'updated' : 'created'
+    })
+  } catch (error) {
+    console.error('Files POST error:', error)
+    return NextResponse.json(
+      { success: false, error: 'Internal server error' },
+      { status: 500 }
+    )
+  }
+}
+
+// DELETE /api/projects/[id]/files?path=... - Delete a file
+export async function DELETE(request: NextRequest, { params }: RouteParams) {
+  try {
+    const { id: projectId } = await params
+    const { searchParams } = new URL(request.url)
+    const filePath = searchParams.get('path')
+    
+    const ip = request.headers.get('x-forwarded-for') ?? request.headers.get('x-real-ip')
+    const rateLimitResult = rateLimit(getRateLimitKey(ip), { windowMs: 60000, maxRequests: 50 })
+    
+    if (!rateLimitResult.success) {
       return NextResponse.json(
-        { success: false, error: 'Failed to create file' },
+        { success: false, error: 'Rate limit exceeded' },
+        { status: 429 }
+      )
+    }
+
+    const uuidValidation = uuidSchema.safeParse(projectId)
+    if (!uuidValidation.success) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid project ID format' },
+        { status: 400 }
+      )
+    }
+
+    if (!filePath) {
+      return NextResponse.json(
+        { success: false, error: 'File path is required' },
+        { status: 400 }
+      )
+    }
+
+    const supabase = await createClient()
+    const { data: { user }, error: authError } = await supabase.auth.getUser()
+
+    if (authError || !user) {
+      return NextResponse.json(
+        { success: false, error: 'Unauthorized' },
+        { status: 401 }
+      )
+    }
+
+    // Verify project ownership
+    const { data: project } = await supabase
+      .from('projects')
+      .select('id')
+      .eq('id', projectId)
+      .eq('user_id', user.id)
+      .single()
+
+    if (!project) {
+      return NextResponse.json(
+        { success: false, error: 'Project not found' },
+        { status: 404 }
+      )
+    }
+
+    const { error } = await supabase
+      .from('project_files')
+      .delete()
+      .eq('project_id', projectId)
+      .eq('file_path', filePath)
+
+    if (error) {
+      console.error('Delete file error:', error)
+      return NextResponse.json(
+        { success: false, error: 'Failed to delete file' },
         { status: 500 }
       )
     }
 
-    // Update project timestamp
-    await supabase
-      .from('projects')
-      .update({ updated_at: new Date().toISOString() })
-      .eq('id', id)
-
-    return NextResponse.json({ success: true, data }, { status: 201 })
+    return NextResponse.json({ success: true })
   } catch (error) {
-    console.error('Files POST error:', error)
+    console.error('Files DELETE error:', error)
     return NextResponse.json(
       { success: false, error: 'Internal server error' },
       { status: 500 }

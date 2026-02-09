@@ -1,136 +1,314 @@
 'use client'
 
-import { useState, useEffect, use } from 'react'
+import { useEffect, useState, use, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
+import { Settings, History, Save, Loader2 } from 'lucide-react'
 import { Navbar } from '@/components/navbar'
 import { Sidebar } from '@/components/sidebar'
 import { PreviewPanel } from '@/components/preview/preview-panel'
 import { ChatPanel } from '@/components/chat/chat-panel'
-import { CreateProjectModal } from '@/components/create-project-modal'
-import { PanelLeftClose, PanelLeft, MessageSquare, Monitor, Settings, Loader2 } from 'lucide-react'
-import type { Project } from '@/lib/types'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { Input } from '@/components/ui/input'
+import { ScrollArea } from '@/components/ui/scroll-area'
+
+interface Project {
+  id: string
+  name: string
+  description: string | null
+  created_at: string
+  updated_at: string
+}
+
+interface Snapshot {
+  id: string
+  name: string
+  created_at: string
+}
 
 export default function ProjectPage({ params }: { params: Promise<{ projectId: string }> }) {
   const { projectId } = use(params)
-  const [project, setProject] = useState<Project | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [showCreateModal, setShowCreateModal] = useState(false)
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
-  const [activePanel, setActivePanel] = useState<'preview' | 'chat'>('preview')
   const router = useRouter()
+  const [project, setProject] = useState<Project | null>(null)
+  const [isLoading, setIsLoading] = useState(true)
+  const [showSidebar, setShowSidebar] = useState(true)
+  const [refreshTrigger, setRefreshTrigger] = useState(0)
+  
+  // Snapshot state
+  const [snapshots, setSnapshots] = useState<Snapshot[]>([])
+  const [showSnapshotDialog, setShowSnapshotDialog] = useState(false)
+  const [snapshotName, setSnapshotName] = useState('')
+  const [isSavingSnapshot, setIsSavingSnapshot] = useState(false)
+  const [showHistoryDialog, setShowHistoryDialog] = useState(false)
+  const [isRestoringSnapshot, setIsRestoringSnapshot] = useState(false)
 
   useEffect(() => {
-    fetchProject()
-  }, [projectId])
-
-  const fetchProject = async () => {
-    try {
-      const res = await fetch(`/api/projects/${projectId}`)
-      if (res.status === 404) {
+    const fetchProject = async () => {
+      try {
+        const response = await fetch(`/api/projects/${projectId}`)
+        const data = await response.json()
+        
+        if (data.success) {
+          setProject(data.data)
+        } else {
+          router.push('/dashboard')
+        }
+      } catch (error) {
+        console.error('Failed to fetch project:', error)
         router.push('/dashboard')
-        return
+      } finally {
+        setIsLoading(false)
       }
-      if (res.ok) {
-        const data = await res.json()
-        setProject(data?.data ?? null)
+    }
+
+    fetchProject()
+  }, [projectId, router])
+
+  const fetchSnapshots = useCallback(async () => {
+    try {
+      const response = await fetch(`/api/projects/${projectId}/snapshots`)
+      const data = await response.json()
+      if (data.success) {
+        setSnapshots(data.data || [])
       }
     } catch (error) {
-      console.error('Failed to fetch project:', error)
+      console.error('Failed to fetch snapshots:', error)
+    }
+  }, [projectId])
+
+  useEffect(() => {
+    if (showHistoryDialog) {
+      fetchSnapshots()
+    }
+  }, [showHistoryDialog, fetchSnapshots])
+
+  const handleFilesChanged = () => {
+    setRefreshTrigger(prev => prev + 1)
+  }
+
+  const handleSaveSnapshot = async () => {
+    if (!snapshotName.trim()) return
+    
+    setIsSavingSnapshot(true)
+    try {
+      const response = await fetch(`/api/projects/${projectId}/snapshots`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: snapshotName })
+      })
+      const data = await response.json()
+      
+      if (data.success) {
+        setShowSnapshotDialog(false)
+        setSnapshotName('')
+        fetchSnapshots()
+      }
+    } catch (error) {
+      console.error('Failed to save snapshot:', error)
     } finally {
-      setLoading(false)
+      setIsSavingSnapshot(false)
     }
   }
 
-  if (loading) {
+  const handleRestoreSnapshot = async (snapshotId: string) => {
+    setIsRestoringSnapshot(true)
+    try {
+      const response = await fetch(
+        `/api/projects/${projectId}/snapshots/${snapshotId}/restore`,
+        { method: 'POST' }
+      )
+      const data = await response.json()
+      
+      if (data.success) {
+        setShowHistoryDialog(false)
+        setRefreshTrigger(prev => prev + 1)
+      }
+    } catch (error) {
+      console.error('Failed to restore snapshot:', error)
+    } finally {
+      setIsRestoringSnapshot(false)
+    }
+  }
+
+  if (isLoading) {
     return (
-      <div className="h-screen flex flex-col bg-slate-900">
-        <Navbar />
-        <div className="flex-1 flex items-center justify-center">
-          <Loader2 className="w-8 h-8 text-blue-400 animate-spin" />
-        </div>
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin text-violet-500" />
       </div>
     )
   }
 
+  if (!project) {
+    return null
+  }
+
   return (
-    <div className="h-screen flex flex-col bg-slate-900">
+    <div className="min-h-screen bg-background flex flex-col">
       <Navbar />
+      
+      {/* Project Header */}
+      <div className="border-b border-border bg-muted/30 px-4 py-2 flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <h1 className="font-semibold text-lg">{project.name}</h1>
+          <Badge variant="outline" className="text-xs">
+            FASE 2
+          </Badge>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setShowSnapshotDialog(true)}
+            className="gap-2"
+          >
+            <Save className="h-4 w-4" />
+            Guardar Versión
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setShowHistoryDialog(true)}
+            className="gap-2"
+          >
+            <History className="h-4 w-4" />
+            Historial
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon">
+                <Settings className="h-4 w-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={() => setShowSidebar(!showSidebar)}>
+                {showSidebar ? 'Ocultar' : 'Mostrar'} Sidebar
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </div>
 
       <div className="flex-1 flex overflow-hidden">
         {/* Sidebar */}
-        <div className={`transition-all duration-300 ${sidebarCollapsed ? 'w-0' : 'w-64'} overflow-hidden`}>
-          <Sidebar onCreateProject={() => setShowCreateModal(true)} />
-        </div>
+        {showSidebar && (
+          <div className="w-64 flex-shrink-0 border-r border-border">
+            <Sidebar />
+          </div>
+        )}
 
-        {/* Main Content Area */}
-        <div className="flex-1 flex flex-col overflow-hidden">
-          {/* Toolbar */}
-          <div className="h-12 bg-slate-800/50 border-b border-slate-700/50 flex items-center justify-between px-4">
-            <div className="flex items-center gap-3">
-              <button
-                onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-                className="p-2 rounded-lg hover:bg-slate-700/50 transition-colors"
-                title={sidebarCollapsed ? 'Show Sidebar' : 'Hide Sidebar'}
-              >
-                {sidebarCollapsed ? (
-                  <PanelLeft className="w-5 h-5 text-slate-400" />
-                ) : (
-                  <PanelLeftClose className="w-5 h-5 text-slate-400" />
-                )}
-              </button>
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-medium text-white">{project?.name ?? 'Project'}</span>
-                {project?.description && (
-                  <span className="text-xs text-slate-500 hidden sm:inline">- {project.description}</span>
-                )}
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              {/* Mobile Panel Toggle */}
-              <div className="flex items-center gap-1 md:hidden">
-                <button
-                  onClick={() => setActivePanel('preview')}
-                  className={`p-2 rounded-lg transition-colors ${activePanel === 'preview' ? 'bg-blue-500/20 text-blue-400' : 'text-slate-400 hover:bg-slate-700/50'}`}
-                >
-                  <Monitor className="w-5 h-5" />
-                </button>
-                <button
-                  onClick={() => setActivePanel('chat')}
-                  className={`p-2 rounded-lg transition-colors ${activePanel === 'chat' ? 'bg-purple-500/20 text-purple-400' : 'text-slate-400 hover:bg-slate-700/50'}`}
-                >
-                  <MessageSquare className="w-5 h-5" />
-                </button>
-              </div>
-
-              <button
-                className="p-2 rounded-lg hover:bg-slate-700/50 transition-colors"
-                title="Project Settings"
-              >
-                <Settings className="w-5 h-5 text-slate-400" />
-              </button>
-            </div>
+        {/* Main Content */}
+        <div className="flex-1 flex overflow-hidden">
+          {/* Preview Panel */}
+          <div className="flex-1 min-w-0">
+            <PreviewPanel 
+              projectId={projectId} 
+              refreshTrigger={refreshTrigger}
+            />
           </div>
 
-          {/* Panels */}
-          <div className="flex-1 flex overflow-hidden p-4 gap-4">
-            {/* Preview Panel */}
-            <div className={`flex-1 ${activePanel === 'chat' ? 'hidden md:block' : ''}`}>
-              <PreviewPanel projectId={projectId} />
-            </div>
-
-            {/* Chat Panel */}
-            <div className={`w-full md:w-96 flex-shrink-0 ${activePanel === 'preview' ? 'hidden md:block' : ''}`}>
-              <ChatPanel projectId={projectId} />
-            </div>
+          {/* Chat Panel */}
+          <div className="w-96 flex-shrink-0">
+            <ChatPanel 
+              projectId={projectId}
+              onFilesChanged={handleFilesChanged}
+            />
           </div>
         </div>
       </div>
 
-      <CreateProjectModal
-        isOpen={showCreateModal}
-        onClose={() => setShowCreateModal(false)}
-      />
+      {/* Save Snapshot Dialog */}
+      <Dialog open={showSnapshotDialog} onOpenChange={setShowSnapshotDialog}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Guardar Versión</DialogTitle>
+            <DialogDescription>
+              Guarda el estado actual del proyecto como una versión que podrás restaurar después.
+            </DialogDescription>
+          </DialogHeader>
+          <Input
+            placeholder="Nombre de la versión (ej: v1.0, antes de refactor...)"
+            value={snapshotName}
+            onChange={(e) => setSnapshotName(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && handleSaveSnapshot()}
+          />
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowSnapshotDialog(false)}>
+              Cancelar
+            </Button>
+            <Button 
+              onClick={handleSaveSnapshot}
+              disabled={!snapshotName.trim() || isSavingSnapshot}
+            >
+              {isSavingSnapshot ? (
+                <Loader2 className="h-4 w-4 animate-spin mr-2" />
+              ) : null}
+              Guardar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* History Dialog */}
+      <Dialog open={showHistoryDialog} onOpenChange={setShowHistoryDialog}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Historial de Versiones</DialogTitle>
+            <DialogDescription>
+              Selecciona una versión para restaurar el proyecto a ese estado.
+            </DialogDescription>
+          </DialogHeader>
+          <ScrollArea className="max-h-[300px]">
+            {snapshots.length === 0 ? (
+              <p className="text-sm text-muted-foreground text-center py-4">
+                No hay versiones guardadas aún.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {snapshots.map(snapshot => (
+                  <div
+                    key={snapshot.id}
+                    className="flex items-center justify-between p-3 rounded-lg border border-border hover:bg-muted/50"
+                  >
+                    <div>
+                      <p className="font-medium text-sm">{snapshot.name}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {new Date(snapshot.created_at).toLocaleString()}
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => handleRestoreSnapshot(snapshot.id)}
+                      disabled={isRestoringSnapshot}
+                    >
+                      Restaurar
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </ScrollArea>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowHistoryDialog(false)}>
+              Cerrar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

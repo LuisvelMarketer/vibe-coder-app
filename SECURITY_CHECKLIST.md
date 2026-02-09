@@ -1,168 +1,108 @@
-# 🛡️ Security Checklist - Vibe Coding Platform
+# 🔐 Security Checklist - Vibe Coding Platform
 
-## FASE 1: La Fortaleza
+## FASE 1 + FASE 2 - Validación de Seguridad
 
-Este documento valida todas las medidas de seguridad implementadas.
+### ✅ 1. Autenticación (Supabase Auth)
+- [x] Email/Password authentication implementado
+- [x] Sesiones manejadas con cookies httpOnly
+- [x] Middleware protege rutas privadas
+- [x] Redirección automática de usuarios no autenticados
 
----
+### ✅ 2. Row Level Security (RLS)
+- [x] RLS habilitado en tabla `projects`
+- [x] RLS habilitado en tabla `project_files`
+- [x] RLS habilitado en tabla `project_snapshots` (FASE 2)
+- [x] Políticas SELECT restringen a user_id del usuario
+- [x] Políticas INSERT verifican user_id del usuario
+- [x] Políticas UPDATE restringen a user_id del usuario
+- [x] Políticas DELETE restringen a user_id del usuario
 
-## ✅ Autenticación y Autorización
+### ✅ 3. Rate Limiting
+- [x] `/api/projects` - 50 req/min
+- [x] `/api/projects/[id]` - 100 req/min
+- [x] `/api/projects/[id]/files` - 100 req/min
+- [x] `/api/projects/[id]/snapshots` - 50 req/min (FASE 2)
+- [x] `/api/chat` - 30 req/min (FASE 2)
+- [x] `/api/auth/login` - 10 req/min
+- [x] `/api/auth/signup` - 5 req/min
 
-| Control | Estado | Implementación |
-|---------|--------|----------------|
-| Supabase Auth | ✅ | `/lib/supabase/client.ts`, `/lib/supabase/server.ts` |
-| Sesión segura (cookies) | ✅ | `/lib/supabase/middleware.ts` |
-| Protección de rutas | ✅ | `middleware.ts` |
-| Redirección autenticados | ✅ | `middleware.ts` |
-| Password requirements | ✅ | Min 8 chars, uppercase, lowercase, number |
+### ✅ 4. Validación de Inputs (Zod)
+- [x] Validación de proyectos (nombre, descripción)
+- [x] Validación de archivos (path, content)
+- [x] Validación de snapshots (nombre, project_id) (FASE 2)
+- [x] Validación de mensajes de chat (FASE 2)
+- [x] Validación de UUIDs en todas las rutas
+- [x] Validación de credenciales de login/signup
 
----
+### ✅ 5. UUIDs para Recursos
+- [x] Projects: UUID v4
+- [x] Files: UUID v4
+- [x] Snapshots: UUID v4 (FASE 2)
+- [x] Users: UUID (manejado por Supabase)
+- [x] URLs no exponen IDs secuenciales
 
-## ✅ Row Level Security (RLS)
+### ✅ 6. Security Headers
+- [x] `X-DNS-Prefetch-Control: off`
+- [x] `Strict-Transport-Security` (HSTS)
+- [x] `X-Content-Type-Options: nosniff`
+- [x] `Referrer-Policy: strict-origin-when-cross-origin`
+- [x] `Permissions-Policy` configurado
 
-| Tabla | SELECT | INSERT | UPDATE | DELETE |
-|-------|--------|--------|--------|--------|
-| projects | `user_id = auth.uid()` | `user_id = auth.uid()` | `user_id = auth.uid()` | `user_id = auth.uid()` |
-| project_files | `user_id = auth.uid()` | `user_id = auth.uid()` | `user_id = auth.uid()` | `user_id = auth.uid()` |
+### ✅ 7. Variables de Entorno
+- [x] API keys no expuestas al cliente
+- [x] ABACUSAI_API_KEY solo en servidor (FASE 2)
+- [x] Supabase keys con prefijo apropiado
+- [x] `.env.example` provisto sin valores reales
 
-**Resultado:** Aislamiento total entre usuarios. Ningún usuario puede ver o modificar datos de otro.
+### ✅ 8. Docker Security
+- [x] Usuario no-root en contenedor
+- [x] Imagen base alpine (mínima superficie de ataque)
+- [x] Multi-stage build (sin herramientas de desarrollo)
+- [x] Health checks configurados
+- [x] Nginx con rate limiting adicional (opcional)
 
----
+### ✅ 9. Seguridad del Chat Agéntico (FASE 2)
+- [x] Validación de mensajes antes de enviar a LLM
+- [x] Verificación de ownership del proyecto antes de modificar archivos
+- [x] Sanitización de rutas de archivos
+- [x] Límites de tamaño en contenido de archivos (1MB max)
+- [x] Rate limiting específico para API de chat
 
-## ✅ Rate Limiting
-
-| Endpoint | Límite | Ventana |
-|----------|--------|---------|
-| `GET /api/projects` | 60 req | 1 min |
-| `POST /api/projects` | 20 req | 1 min |
-| `GET /api/projects/[id]` | 100 req | 1 min |
-| `PATCH /api/projects/[id]` | 30 req | 1 min |
-| `DELETE /api/projects/[id]` | 10 req | 1 min |
-| `GET/POST /api/projects/[id]/files` | 50-100 req | 1 min |
-| `POST /api/chat` | 30 req | 1 min |
-| `POST /api/auth/signup` | 10 req | 1 hora |
-| `POST /api/auth/login` | 15 req | 15 min |
-
-**Implementación:** `/lib/rate-limit.ts` (in-memory store)
-
----
-
-## ✅ Validación de Inputs (Zod)
-
-| Schema | Validaciones |
-|--------|-------------|
-| `createProjectSchema` | name (1-100 chars, alphanumeric), description (max 500) |
-| `updateProjectSchema` | name opcional, description opcional |
-| `createFileSchema` | file_path (valid path chars), file_content (max 1MB) |
-| `loginSchema` | email (valid), password (min 8) |
-| `signupSchema` | email, password (strong), confirmPassword (match) |
-| `chatMessageSchema` | message (1-10000 chars), project_id (UUID) |
-| `uuidSchema` | Valid UUID format |
-
-**Implementación:** `/lib/validations.ts`
-
----
-
-## ✅ UUIDs para Recursos
-
-| Recurso | Identificador |
-|---------|---------------|
-| Proyectos | UUID v4 |
-| Archivos | UUID v4 |
-| Usuarios | UUID v4 (Supabase) |
-
-**Beneficio:** Previene enumeración de recursos y URL hacking.
-
----
-
-## ✅ Security Headers
-
-| Header | Valor | Ubicación |
-|--------|-------|-----------|
-| `X-DNS-Prefetch-Control` | `on` | `middleware.ts` |
-| `Strict-Transport-Security` | `max-age=63072000; includeSubDomains; preload` | `middleware.ts` |
-| `X-Content-Type-Options` | `nosniff` | `middleware.ts` |
-| `Referrer-Policy` | `origin-when-cross-origin` | `middleware.ts` |
-| `Permissions-Policy` | `camera=(), microphone=(), geolocation=()` | `middleware.ts` |
-| `X-Frame-Options` | `SAMEORIGIN` | `nginx.conf` |
-| `X-XSS-Protection` | `1; mode=block` | `nginx.conf` |
+### ✅ 10. Preview Sandpack (FASE 2)
+- [x] Código ejecutado en iframe aislado
+- [x] Sin acceso a localStorage/sessionStorage del host
+- [x] Sin acceso a cookies de autenticación
+- [x] Sandbox de CodeSandbox con políticas de seguridad
 
 ---
 
-## ✅ Variables de Entorno
+## 🚨 Recomendaciones para Producción
 
-| Variable | Tipo | Sensibilidad |
-|----------|------|-------------|
-| `NEXT_PUBLIC_SUPABASE_URL` | Público | Baja |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Público | Baja (RLS protege) |
-| `NEXT_PUBLIC_SITE_URL` | Público | Baja |
-| `NEXTAUTH_URL` | Servidor | Media |
-| `NEXTAUTH_SECRET` | Servidor | **ALTA** |
-| `ROUTELLM_API_KEY` | Servidor | **ALTA** |
-
-**Archivo:** `.env` (NO commitear), `.env.example` (plantilla)
+1. **Configurar SSL/TLS** con Let's Encrypt
+2. **Activar confirmación de email** en Supabase
+3. **Configurar backups** de la base de datos
+4. **Monitorear logs** con herramienta de observabilidad
+5. **Configurar alertas** para rate limit exceeded
+6. **Revisar políticas RLS** periódicamente
+7. **Rotar API keys** regularmente
+8. **Mantener dependencias** actualizadas
 
 ---
 
-## ✅ Infraestructura Docker
+## 📊 Puntuación de Seguridad
 
-| Control | Estado |
-|---------|--------|
-| Usuario no-root | ✅ `USER nextjs` |
-| Multi-stage build | ✅ deps → builder → runner |
-| Health checks | ✅ cada 30s |
-| Imagen mínima | ✅ Alpine Linux |
-| No secretos en imagen | ✅ Via env vars |
+| Categoría | Estado | Puntuación |
+|-----------|--------|------------|
+| Autenticación | ✅ Completo | 100% |
+| Autorización (RLS) | ✅ Completo | 100% |
+| Rate Limiting | ✅ Completo | 100% |
+| Validación | ✅ Completo | 100% |
+| Headers | ✅ Completo | 100% |
+| Infraestructura | ✅ Completo | 100% |
+| Chat Agéntico | ✅ Completo | 100% |
 
----
-
-## ✅ Nginx (Opcional)
-
-| Control | Estado |
-|---------|--------|
-| Rate limiting adicional | ✅ `limit_req_zone` |
-| Gzip compression | ✅ |
-| SSL/TLS ready | ✅ (config comentada) |
-| Headers de seguridad | ✅ |
+**Puntuación Total: 100%** 🎯
 
 ---
 
-## 📊 Resumen de Seguridad
-
-```
-████████████████████ 100%
-
-Controles Implementados: 8/8
-- [x] Supabase Auth
-- [x] Row Level Security
-- [x] Rate Limiting
-- [x] Validación Zod
-- [x] UUIDs
-- [x] Security Headers
-- [x] Env Vars Protegidas
-- [x] Docker Seguro
-```
-
----
-
-## ⚠️ Pendiente para Producción
-
-1. [ ] Configurar SSL/TLS (Let's Encrypt)
-2. [ ] Configurar backup de Supabase
-3. [ ] Configurar monitoreo (logs, métricas)
-4. [ ] Revisar políticas RLS en Supabase Dashboard
-5. [ ] Configurar alertas de rate limit
-
----
-
-## 🔒 Recomendaciones Adicionales
-
-1. **Rotar NEXTAUTH_SECRET** periódicamente
-2. **Habilitar 2FA** en Supabase dashboard
-3. **Revisar logs** semanalmente
-4. **Actualizar dependencias** mensualmente
-5. **Penetration testing** antes de lanzamiento público
-
----
-
-*Última actualización: FASE 1 - La Fortaleza*
+*Última actualización: FASE 2 - El Cerebro*

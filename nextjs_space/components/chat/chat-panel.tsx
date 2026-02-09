@@ -1,165 +1,289 @@
 'use client'
 
-import { useState, useRef, useEffect } from 'react'
-import { Send, Bot, Sparkles, User } from 'lucide-react'
-
-interface Message {
-  id: string
-  role: 'user' | 'assistant'
-  content: string
-  timestamp: Date
-}
+import { useState, useRef, useEffect, useCallback } from 'react'
+import { Send, Bot, User, Loader2, Sparkles, AlertCircle, CheckCircle2, FileCode, Trash2 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Textarea } from '@/components/ui/textarea'
+import { ScrollArea } from '@/components/ui/scroll-area'
+import { Badge } from '@/components/ui/badge'
+import type { ChatMessage, AgenticAction } from '@/lib/types'
+import { getCleanResponse, executeAction } from '@/lib/ai/actions'
 
 interface ChatPanelProps {
   projectId?: string
+  onFilesChanged?: () => void
 }
 
-export function ChatPanel({ projectId }: ChatPanelProps) {
-  const [messages, setMessages] = useState<Message[]>([])
+export function ChatPanel({ projectId, onFilesChanged }: ChatPanelProps) {
+  const [messages, setMessages] = useState<ChatMessage[]>([])
   const [input, setInput] = useState('')
   const [isLoading, setIsLoading] = useState(false)
-  const messagesEndRef = useRef<HTMLDivElement>(null)
+  const [streamingContent, setStreamingContent] = useState('')
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
 
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }
+  const scrollToBottom = useCallback(() => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight
+    }
+  }, [])
 
   useEffect(() => {
     scrollToBottom()
-  }, [messages])
+  }, [messages, streamingContent, scrollToBottom])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!input.trim() || isLoading) return
+    
+    if (!input.trim() || isLoading || !projectId) return
 
-    const userMessage: Message = {
+    const userMessage: ChatMessage = {
       id: crypto.randomUUID(),
       role: 'user',
       content: input.trim(),
-      timestamp: new Date(),
+      timestamp: new Date().toISOString()
     }
 
     setMessages(prev => [...prev, userMessage])
     setInput('')
     setIsLoading(true)
+    setStreamingContent('')
 
-    // Placeholder response - FASE 2 conectará con RouteLLM API
-    setTimeout(() => {
-      const assistantMessage: Message = {
+    try {
+      const response = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: userMessage.content,
+          project_id: projectId,
+          conversation_history: messages.slice(-10)
+        })
+      })
+
+      if (!response.ok) {
+        throw new Error('Failed to send message')
+      }
+
+      const reader = response.body?.getReader()
+      const decoder = new TextDecoder()
+      let fullContent = ''
+      let partialRead = ''
+
+      while (true) {
+        const { done, value } = await reader!.read()
+        if (done) break
+
+        partialRead += decoder.decode(value, { stream: true })
+        const lines = partialRead.split('\n')
+        partialRead = lines.pop() || ''
+
+        for (const line of lines) {
+          if (line.startsWith('data: ')) {
+            const data = line.slice(6)
+            try {
+              const parsed = JSON.parse(data)
+              
+              if (parsed.type === 'chunk') {
+                fullContent += parsed.content
+                setStreamingContent(fullContent)
+              } else if (parsed.type === 'done') {
+                // Execute actions if any
+                const actions: AgenticAction[] = parsed.actions || []
+                
+                for (const action of actions) {
+                  if (action.type === 'CREATE_FILE' || action.type === 'UPDATE_FILE' || action.type === 'DELETE_FILE') {
+                    const result = await executeAction(action, projectId, '', '')
+                    action.executed = true
+                    action.result = result
+                  }
+                }
+
+                // If we had file actions, notify parent
+                if (actions.some(a => ['CREATE_FILE', 'UPDATE_FILE', 'DELETE_FILE'].includes(a.type))) {
+                  onFilesChanged?.()
+                }
+
+                const assistantMessage: ChatMessage = {
+                  id: crypto.randomUUID(),
+                  role: 'assistant',
+                  content: parsed.content,
+                  actions: actions,
+                  timestamp: new Date().toISOString()
+                }
+                
+                setMessages(prev => [...prev, assistantMessage])
+                setStreamingContent('')
+              } else if (parsed.type === 'error') {
+                throw new Error(parsed.error)
+              }
+            } catch {
+              // Skip invalid JSON
+            }
+          }
+        }
+      }
+    } catch (error) {
+      console.error('Chat error:', error)
+      const errorMessage: ChatMessage = {
         id: crypto.randomUUID(),
         role: 'assistant',
-        content: '🚧 Chat agéntico coming in FASE 2. Este panel se conectará con RouteLLM API para generar código de forma inteligente.',
-        timestamp: new Date(),
+        content: '❌ Error al procesar tu mensaje. Por favor, inténtalo de nuevo.',
+        timestamp: new Date().toISOString()
       }
-      setMessages(prev => [...prev, assistantMessage])
+      setMessages(prev => [...prev, errorMessage])
+      setStreamingContent('')
+    } finally {
       setIsLoading(false)
-    }, 800)
+    }
+  }
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
+      handleSubmit(e)
+    }
+  }
+
+  const renderActionBadge = (action: AgenticAction) => {
+    const icons: Record<string, React.ReactNode> = {
+      CREATE_FILE: <FileCode className="h-3 w-3" />,
+      UPDATE_FILE: <FileCode className="h-3 w-3" />,
+      DELETE_FILE: <Trash2 className="h-3 w-3" />,
+    }
+
+    const labels: Record<string, string> = {
+      CREATE_FILE: 'Creado',
+      UPDATE_FILE: 'Actualizado',
+      DELETE_FILE: 'Eliminado',
+    }
+
+    return (
+      <Badge 
+        key={action.timestamp + action.payload.file_path}
+        variant={action.result?.success ? 'default' : 'destructive'}
+        className="flex items-center gap-1 text-xs"
+      >
+        {icons[action.type]}
+        <span>{labels[action.type] || action.type}</span>
+        <span className="font-mono text-[10px]">{action.payload.file_path}</span>
+        {action.result?.success ? (
+          <CheckCircle2 className="h-3 w-3 text-green-400" />
+        ) : action.result?.error ? (
+          <AlertCircle className="h-3 w-3" />
+        ) : null}
+      </Badge>
+    )
+  }
+
+  const renderMessage = (message: ChatMessage) => {
+    const isUser = message.role === 'user'
+    const displayContent = isUser ? message.content : getCleanResponse(message.content)
+
+    return (
+      <div
+        key={message.id}
+        className={`flex gap-3 p-4 ${isUser ? 'bg-muted/30' : 'bg-background'}`}
+      >
+        <div className={`flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center ${
+          isUser ? 'bg-primary text-primary-foreground' : 'bg-violet-600 text-white'
+        }`}>
+          {isUser ? <User className="h-4 w-4" /> : <Bot className="h-4 w-4" />}
+        </div>
+        <div className="flex-1 space-y-2 overflow-hidden">
+          <div className="prose prose-sm dark:prose-invert max-w-none">
+            <p className="whitespace-pre-wrap break-words text-sm">{displayContent}</p>
+          </div>
+          {message.actions && message.actions.length > 0 && (
+            <div className="flex flex-wrap gap-2 mt-2">
+              {message.actions.map(renderActionBadge)}
+            </div>
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  if (!projectId) {
+    return (
+      <div className="flex flex-col h-full bg-background border-l border-border">
+        <div className="flex items-center gap-2 p-4 border-b border-border bg-muted/30">
+          <Sparkles className="h-5 w-5 text-violet-500" />
+          <h2 className="font-semibold">Chat Agéntico</h2>
+        </div>
+        <div className="flex-1 flex items-center justify-center text-muted-foreground">
+          <p>Selecciona un proyecto para comenzar</p>
+        </div>
+      </div>
+    )
   }
 
   return (
-    <div className="h-full flex flex-col bg-slate-800/30 dark:bg-slate-900/30 rounded-lg overflow-hidden border border-slate-700/50">
-      {/* Chat Header */}
-      <div className="flex items-center gap-2 px-4 py-3 bg-slate-800/50 border-b border-slate-700/50">
-        <div className="p-1.5 rounded-lg bg-purple-500/10">
-          <Sparkles className="w-4 h-4 text-purple-400" />
-        </div>
-        <div>
-          <span className="text-sm font-medium text-slate-300">AI Assistant</span>
-          <span className="ml-2 text-xs px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400">
-            FASE 2
-          </span>
-        </div>
+    <div className="flex flex-col h-full bg-background border-l border-border">
+      {/* Header */}
+      <div className="flex items-center gap-2 p-4 border-b border-border bg-muted/30">
+        <Sparkles className="h-5 w-5 text-violet-500" />
+        <h2 className="font-semibold">Chat Agéntico</h2>
+        <Badge variant="secondary" className="ml-auto">
+          FASE 2
+        </Badge>
       </div>
 
-      {/* Messages Area */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
-        {messages.length === 0 ? (
-          <div className="h-full flex flex-col items-center justify-center text-center px-4">
-            <div className="w-16 h-16 mb-4 rounded-2xl bg-gradient-to-br from-purple-500/20 to-pink-500/20 flex items-center justify-center">
-              <Bot className="w-8 h-8 text-purple-400/60" />
+      {/* Messages */}
+      <ScrollArea className="flex-1" ref={scrollRef}>
+        <div className="divide-y divide-border">
+          {messages.length === 0 && !streamingContent && (
+            <div className="p-8 text-center text-muted-foreground">
+              <Bot className="h-12 w-12 mx-auto mb-4 text-violet-500/50" />
+              <p className="text-sm">¡Hola! Soy tu asistente de desarrollo.</p>
+              <p className="text-xs mt-2">Puedo crear archivos, modificar código y explicarte conceptos.</p>
             </div>
-            <h3 className="text-base font-semibold text-slate-300 mb-2">
-              Chat Agéntico
-            </h3>
-            <p className="text-sm text-slate-500 max-w-xs">
-              En FASE 2, podrás chatear con la IA para generar y modificar código en tiempo real.
-            </p>
-            <div className="mt-4 flex flex-wrap gap-2 justify-center">
-              {['Claude 3.5', 'GPT-4o Mini'].map((model) => (
-                <span
-                  key={model}
-                  className="text-xs px-2 py-1 rounded-full bg-slate-700/50 text-slate-400"
-                >
-                  {model}
-                </span>
-              ))}
-            </div>
-          </div>
-        ) : (
-          messages.map((message) => (
-            <div
-              key={message.id}
-              className={`flex gap-3 ${message.role === 'user' ? 'flex-row-reverse' : ''}`}
-            >
-              <div className={`flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center ${
-                message.role === 'user' 
-                  ? 'bg-blue-500/20' 
-                  : 'bg-purple-500/20'
-              }`}>
-                {message.role === 'user' ? (
-                  <User className="w-4 h-4 text-blue-400" />
-                ) : (
-                  <Bot className="w-4 h-4 text-purple-400" />
-                )}
+          )}
+          
+          {messages.map(renderMessage)}
+          
+          {/* Streaming message */}
+          {streamingContent && (
+            <div className="flex gap-3 p-4 bg-background">
+              <div className="flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center bg-violet-600 text-white">
+                <Bot className="h-4 w-4" />
               </div>
-              <div className={`max-w-[80%] px-4 py-2.5 rounded-2xl ${
-                message.role === 'user'
-                  ? 'bg-blue-500 text-white'
-                  : 'bg-slate-700/50 text-slate-200'
-              }`}>
-                <p className="text-sm">{message.content}</p>
+              <div className="flex-1">
+                <p className="whitespace-pre-wrap break-words text-sm">
+                  {getCleanResponse(streamingContent)}
+                </p>
+                <span className="inline-block w-2 h-4 bg-violet-500 animate-pulse ml-1" />
               </div>
             </div>
-          ))
-        )}
+          )}
+        </div>
+      </ScrollArea>
 
-        {isLoading && (
-          <div className="flex gap-3">
-            <div className="w-8 h-8 rounded-full bg-purple-500/20 flex items-center justify-center">
-              <Bot className="w-4 h-4 text-purple-400" />
-            </div>
-            <div className="bg-slate-700/50 rounded-2xl px-4 py-3">
-              <div className="flex gap-1">
-                <span className="w-2 h-2 bg-slate-400 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
-                <span className="w-2 h-2 bg-slate-400 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
-                <span className="w-2 h-2 bg-slate-400 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
-              </div>
-            </div>
-          </div>
-        )}
-        <div ref={messagesEndRef} />
-      </div>
-
-      {/* Input Area */}
-      <form onSubmit={handleSubmit} className="p-4 border-t border-slate-700/50">
-        <div className="flex gap-2">
-          <input
-            type="text"
+      {/* Input */}
+      <div className="p-4 border-t border-border bg-muted/30">
+        <form onSubmit={handleSubmit} className="flex gap-2">
+          <Textarea
+            ref={textareaRef}
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Describe what you want to build..."
-            className="flex-1 px-4 py-2.5 bg-slate-700/50 border border-slate-600/50 rounded-xl text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-transparent"
+            onKeyDown={handleKeyDown}
+            placeholder="Escribe tu mensaje... (Enter para enviar, Shift+Enter para nueva línea)"
+            className="min-h-[60px] max-h-[200px] resize-none"
             disabled={isLoading}
           />
-          <button
-            type="submit"
-            disabled={!input.trim() || isLoading}
-            className="p-2.5 bg-blue-500 hover:bg-blue-600 disabled:bg-slate-600 disabled:cursor-not-allowed rounded-xl transition-colors"
+          <Button 
+            type="submit" 
+            size="icon"
+            className="h-[60px] w-[60px] bg-violet-600 hover:bg-violet-700"
+            disabled={isLoading || !input.trim()}
           >
-            <Send className="w-5 h-5 text-white" />
-          </button>
-        </div>
-      </form>
+            {isLoading ? (
+              <Loader2 className="h-5 w-5 animate-spin" />
+            ) : (
+              <Send className="h-5 w-5" />
+            )}
+          </Button>
+        </form>
+      </div>
     </div>
   )
 }

@@ -64,10 +64,21 @@ CREATE TABLE project_files (
   UNIQUE(project_id, file_path)
 );
 
+-- Tabla de snapshots (versionado) - FASE 2
+CREATE TABLE project_snapshots (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  project_id UUID REFERENCES projects(id) ON DELETE CASCADE NOT NULL,
+  user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE NOT NULL,
+  name VARCHAR(100) NOT NULL,
+  files_snapshot JSONB NOT NULL DEFAULT '[]',
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
 -- Índices para performance
 CREATE INDEX idx_projects_user_id ON projects(user_id);
 CREATE INDEX idx_project_files_project_id ON project_files(project_id);
 CREATE INDEX idx_project_files_user_id ON project_files(user_id);
+CREATE INDEX idx_project_snapshots_project_id ON project_snapshots(project_id);
 ```
 
 3. Configura Row Level Security (RLS):
@@ -109,6 +120,22 @@ CREATE POLICY "Users can update own files"
 
 CREATE POLICY "Users can delete own files"
   ON project_files FOR DELETE
+  USING (auth.uid() = user_id);
+
+-- Habilitar RLS para snapshots - FASE 2
+ALTER TABLE project_snapshots ENABLE ROW LEVEL SECURITY;
+
+-- Políticas para project_snapshots
+CREATE POLICY "Users can view own snapshots"
+  ON project_snapshots FOR SELECT
+  USING (auth.uid() = user_id);
+
+CREATE POLICY "Users can create own snapshots"
+  ON project_snapshots FOR INSERT
+  WITH CHECK (auth.uid() = user_id);
+
+CREATE POLICY "Users can delete own snapshots"
+  ON project_snapshots FOR DELETE
   USING (auth.uid() = user_id);
 ```
 

@@ -1,4 +1,4 @@
-// Core Types for Vibe Coding Platform
+// Core Types for Vibe Coding Platform - FASE 2
 
 export interface User {
   id: string
@@ -26,7 +26,17 @@ export interface ProjectFile {
   updated_at: string
 }
 
-// Agentic Actions for FASE 2
+// Project Snapshot for versioning
+export interface ProjectSnapshot {
+  id: string
+  project_id: string
+  user_id: string
+  name: string
+  files_snapshot: ProjectFile[]
+  created_at: string
+}
+
+// Agentic Actions
 export type AgenticActionType = 
   | 'CREATE_FILE'
   | 'UPDATE_FILE'
@@ -45,6 +55,11 @@ export interface AgenticAction {
     code_snippet?: string
   }
   timestamp: string
+  executed?: boolean
+  result?: {
+    success: boolean
+    error?: string
+  }
 }
 
 export interface ChatMessage {
@@ -53,6 +68,7 @@ export interface ChatMessage {
   content: string
   actions?: AgenticAction[]
   timestamp: string
+  isStreaming?: boolean
 }
 
 // API Response Types
@@ -73,4 +89,21 @@ export interface Template {
 export interface TemplateFile {
   path: string
   content: string
+}
+
+// Sandpack file format
+export interface SandpackFile {
+  code: string
+  hidden?: boolean
+  active?: boolean
+  readOnly?: boolean
+}
+
+export type SandpackFiles = Record<string, SandpackFile | string>
+
+// Chat state for the panel
+export interface ChatState {
+  messages: ChatMessage[]
+  isLoading: boolean
+  error: string | null
 }
