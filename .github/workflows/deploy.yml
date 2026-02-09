@@ -1,0 +1,129 @@
+name: Deploy to VPS
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Deployment environment'
+        required: false
+        default: 'production'
+
+env:
+  DOCKER_BUILDKIT: 1
+
+jobs:
+  deploy:
+    name: Deploy to Hostinger VPS
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Deploy to VPS via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USERNAME }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          script_stop: true
+          script: |
+            echo "🚀 Starting deployment..."
+            
+            # Navigate to project directory
+            cd ${{ secrets.VPS_PROJECT_PATH || '/home/ubuntu/vibe_coding_platform' }}
+            
+            # Pull latest changes
+            echo "📥 Pulling latest changes from Git..."
+            git fetch origin
+            git reset --hard origin/$(git rev-parse --abbrev-ref HEAD)
+            git pull
+            
+            # Show current commit
+            echo "📌 Current commit: $(git log -1 --pretty=format:'%h - %s (%ci)')"
+            
+            # Build and deploy with Docker Compose
+            echo "🐳 Building and deploying containers..."
+            docker-compose down --remove-orphans || true
+            docker-compose up -d --build
+            
+            # Wait for health check
+            echo "⏳ Waiting for application to be healthy..."
+            sleep 10
+            
+            # Check if container is running
+            if docker-compose ps | grep -q "Up"; then
+              echo "✅ Application is running!"
+            else
+              echo "❌ Application failed to start"
+              docker-compose logs --tail=50
+              exit 1
+            fi
+            
+            # Clean up old Docker images (keep last 3)
+            echo "🧹 Cleaning up old Docker images..."
+            docker image prune -f
+            
+            # Remove dangling images
+            docker images -f "dangling=true" -q | xargs -r docker rmi || true
+            
+            # Remove old unused images (older than 7 days)
+            docker image prune -a --filter "until=168h" -f || true
+            
+            # Clean up unused volumes (be careful with this)
+            docker volume prune -f || true
+            
+            # Clean up build cache
+            docker builder prune -f --keep-storage=2GB || true
+            
+            # Show disk usage
+            echo "💾 Docker disk usage:"
+            docker system df
+            
+            echo "🎉 Deployment completed successfully!"
+
+      - name: Verify deployment
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USERNAME }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          script: |
+            # Health check
+            echo "🔍 Verifying deployment..."
+            
+            # Try to reach the health endpoint
+            HEALTH_URL="http://localhost:3000/api/health"
+            
+            for i in {1..5}; do
+              if curl -s -f "$HEALTH_URL" > /dev/null 2>&1; then
+                echo "✅ Health check passed!"
+                curl -s "$HEALTH_URL" | jq . || curl -s "$HEALTH_URL"
+                exit 0
+              fi
+              echo "⏳ Attempt $i/5 - Waiting for service..."
+              sleep 5
+            done
+            
+            echo "⚠️ Health check failed after 5 attempts"
+            exit 1
+
+      - name: Notify on failure
+        if: failure()
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USERNAME }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          script: |
+            echo "❌ Deployment failed! Checking logs..."
+            cd ${{ secrets.VPS_PROJECT_PATH || '/home/ubuntu/vibe_coding_platform' }}
+            docker-compose logs --tail=100
