@@ -19,6 +19,7 @@ export type Database = {
           name: string
           description: string | null
           template_id: string | null
+          initial_prompt: string | null
           created_at: string
           updated_at: string
         }
@@ -28,6 +29,7 @@ export type Database = {
           name: string
           description?: string | null
           template_id?: string | null
+          initial_prompt?: string | null
           created_at?: string
           updated_at?: string
         }
@@ -37,6 +39,7 @@ export type Database = {
           name?: string
           description?: string | null
           template_id?: string | null
+          initial_prompt?: string | null
           created_at?: string
           updated_at?: string
         }

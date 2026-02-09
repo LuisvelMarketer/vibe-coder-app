@@ -17,6 +17,10 @@ export const createProjectSchema = z.object({
     .max(500, 'Description must be less than 500 characters')
     .optional(),
   template_id: z.string().optional(),
+  initial_prompt: z
+    .string()
+    .max(10000, 'Initial prompt must be less than 10,000 characters')
+    .optional(),
 })
 
 export const updateProjectSchema = z.object({

@@ -8,9 +8,10 @@ import {
   Paperclip, Palette, Share2, Mic, ChevronDown,
   Image, FileText, Link2, Code, Layout, Zap,
   ExternalLink, MoreHorizontal, Globe, Trash2,
-  Copy, Edit3, X
+  Edit3, Loader2
 } from 'lucide-react'
 import { Navbar } from '@/components/navbar'
+import { AuraLogo } from '@/components/aura-logo'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -54,6 +55,7 @@ interface Project {
   name: string
   description: string | null
   template_id: string | null
+  initial_prompt: string | null
   created_at: string
   updated_at: string
 }
@@ -67,9 +69,9 @@ const NAV_ITEMS = [
 ]
 
 const TEMPLATE_COLORS: Record<string, { gradient: string, badge: string }> = {
-  dashboard: { gradient: 'from-blue-500/20 to-cyan-500/20', badge: 'bg-blue-500/20 text-blue-300' },
+  dashboard: { gradient: 'from-aura-indigo/20 to-aura-cyan/20', badge: 'bg-aura-indigo/20 text-aura-cyan' },
   blog: { gradient: 'from-emerald-500/20 to-green-500/20', badge: 'bg-emerald-500/20 text-emerald-300' },
-  landing: { gradient: 'from-purple-500/20 to-pink-500/20', badge: 'bg-purple-500/20 text-purple-300' },
+  landing: { gradient: 'from-aura-magenta/20 to-pink-500/20', badge: 'bg-aura-magenta/20 text-aura-magenta' },
   ecommerce: { gradient: 'from-orange-500/20 to-amber-500/20', badge: 'bg-orange-500/20 text-orange-300' },
   empty: { gradient: 'from-gray-500/20 to-slate-500/20', badge: 'bg-gray-500/20 text-gray-300' },
 }
@@ -139,25 +141,41 @@ export default function DashboardPage() {
   const handleSubmit = async () => {
     if (!inputValue.trim() || isLoading) return
     setIsLoading(true)
+    
     try {
-      const projectName = inputValue.slice(0, 50).trim() || 'New Project'
+      // Send the prompt - API will generate smart name
       const response = await fetch('/api/projects', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          name: projectName,
-          description: inputValue,
+          name: 'New Project', // API will replace with smart name
+          description: inputValue.slice(0, 500),
           template_id: 'empty',
           initial_prompt: inputValue
         })
       })
+      
       const result = await response.json()
+      
       if (result.success && result.data?.id) {
+        // Store initial prompt in sessionStorage for immediate use
         sessionStorage.setItem(`initial_prompt_${result.data.id}`, inputValue)
+        
+        // Show toast with generated name
+        toast.success(`Proyecto "${result.data.name}" creado`, {
+          description: 'La IA está generando tu aplicación...',
+        })
+        
+        // Redirect to project page
         router.push(`/project/${result.data.id}`)
+      } else {
+        toast.error('Error al crear el proyecto', {
+          description: result.error || 'Inténtalo de nuevo'
+        })
       }
     } catch (error) {
       console.error('Error creating project:', error)
+      toast.error('Error de conexión')
     } finally {
       setIsLoading(false)
     }
@@ -230,34 +248,22 @@ export default function DashboardPage() {
   }
 
   const quickSuggestions = [
-    { label: 'SaaS Dashboard', prompt: 'Create a modern SaaS dashboard with analytics' },
-    { label: 'E-commerce', prompt: 'Build an e-commerce store with cart and checkout' },
-    { label: 'AI Chatbot', prompt: 'Create an AI chatbot with streaming responses' },
-    { label: 'Portfolio', prompt: 'Design a portfolio with projects showcase' },
+    { label: 'SaaS Dashboard', prompt: 'Create a modern SaaS dashboard with analytics, user management, and billing integration' },
+    { label: 'E-commerce', prompt: 'Build an e-commerce store with product catalog, shopping cart, and checkout flow' },
+    { label: 'AI Chatbot', prompt: 'Create an AI chatbot interface with streaming responses and conversation history' },
+    { label: 'Portfolio', prompt: 'Design a portfolio website with projects showcase, about section, and contact form' },
   ]
 
   return (
-    <div className="min-h-screen bg-[#0a0a12] flex overflow-hidden">
-      {/* Animated Mesh Gradient Background */}
-      <div className="fixed inset-0 z-0 overflow-hidden pointer-events-none">
-        <div className="absolute top-[-20%] left-[-10%] w-[800px] h-[800px] bg-blue-600/25 rounded-full blur-[150px] animate-blob" />
-        <div className="absolute top-[20%] right-[-5%] w-[600px] h-[600px] bg-purple-600/25 rounded-full blur-[150px] animate-blob animation-delay-2000" />
-        <div className="absolute bottom-[-10%] left-[30%] w-[700px] h-[700px] bg-pink-600/20 rounded-full blur-[150px] animate-blob animation-delay-4000" />
-        <div className="absolute top-[50%] left-[50%] w-[500px] h-[500px] bg-indigo-500/15 rounded-full blur-[130px] animate-blob animation-delay-3000" />
-        <div 
-          className="absolute inset-0 opacity-[0.015]"
-          style={{
-            backgroundImage: `linear-gradient(rgba(255,255,255,.1) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.1) 1px, transparent 1px)`,
-            backgroundSize: '60px 60px'
-          }}
-        />
-      </div>
+    <div className="min-h-screen flex overflow-hidden">
+      {/* Aura Mesh Background */}
+      <div className="aura-mesh-bg" />
 
-      {/* Left Sidebar - Lovable Style */}
-      <aside className="w-16 flex-shrink-0 border-r border-white/5 bg-black/20 backdrop-blur-xl flex flex-col items-center py-4 z-20">
+      {/* Left Sidebar - Aura Style */}
+      <aside className="w-16 flex-shrink-0 border-r border-white/5 aura-glass flex flex-col items-center py-4 z-20">
         {/* Logo */}
-        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-violet-500 to-purple-600 flex items-center justify-center mb-8">
-          <Sparkles className="h-5 w-5 text-white" />
+        <div className="mb-8">
+          <AuraLogo size="md" showGlow={true} />
         </div>
         
         {/* Nav Items */}
@@ -275,7 +281,7 @@ export default function DashboardPage() {
               className={cn(
                 "w-10 h-10 rounded-xl flex items-center justify-center transition-all duration-200",
                 activeNav === item.id 
-                  ? "bg-white/10 text-white" 
+                  ? "bg-gradient-to-br from-aura-indigo/30 to-aura-cyan/20 text-aura-cyan border border-aura-indigo/30" 
                   : "text-gray-500 hover:text-white hover:bg-white/5"
               )}
               title={item.label}
@@ -311,33 +317,36 @@ export default function DashboardPage() {
         <div className="flex-1 flex flex-col items-center justify-center min-h-[85vh] px-6">
           {/* Greeting */}
           <div className="text-center mb-8">
-            <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-violet-500/20 to-purple-500/20 border border-white/10 mb-6">
-              <Sparkles className="w-8 h-8 text-violet-400" />
+            <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-aura-indigo/20 to-aura-cyan/20 border border-aura-indigo/30 mb-6">
+              <Sparkles className="w-8 h-8 text-aura-cyan" />
             </div>
-            <h1 className="text-4xl md:text-5xl font-bold text-white tracking-tight mb-3">
-              What&apos;s on your mind, {userName}?
+            <h1 className="text-4xl md:text-5xl font-bold tracking-tight mb-3">
+              <span className="text-white">¿Qué quieres crear, </span>
+              <span className="aura-gradient-text">{userName}</span>
+              <span className="text-white">?</span>
             </h1>
             <p className="text-gray-400 text-lg">
-              Describe your app and watch Vibe-Coder bring it to life
+              Describe tu app y Aura la construirá por ti
             </p>
           </div>
 
-          {/* OmniChat Input - Glassmorphism */}
+          {/* OmniChat Input - Aura Glassmorphism */}
           <div className="w-full max-w-3xl">
             <div className="relative group">
               {/* Glow effect */}
-              <div className="absolute -inset-1 bg-gradient-to-r from-violet-600/20 via-purple-600/20 to-pink-600/20 rounded-2xl blur-xl opacity-0 group-focus-within:opacity-100 transition-opacity duration-500" />
+              <div className="absolute -inset-1 bg-gradient-to-r from-aura-indigo/30 via-aura-cyan/20 to-aura-magenta/20 rounded-2xl blur-xl opacity-0 group-focus-within:opacity-100 transition-opacity duration-500" />
               
               {/* Input Container */}
-              <div className="relative bg-white/5 backdrop-blur-xl border border-white/10 rounded-2xl overflow-hidden">
+              <div className="relative aura-glass aura-border-gradient rounded-2xl overflow-hidden">
                 <textarea
                   ref={textareaRef}
                   value={inputValue}
                   onChange={(e) => setInputValue(e.target.value)}
                   onKeyDown={handleKeyDown}
-                  placeholder="Build me a project management tool with kanban boards..."
+                  placeholder="Crea un dashboard de análisis con gráficos y métricas en tiempo real..."
                   className="w-full bg-transparent text-white placeholder-gray-500 px-6 py-5 pr-14 resize-none focus:outline-none text-lg min-h-[60px] max-h-[200px]"
                   rows={1}
+                  disabled={isLoading}
                 />
                 
                 {/* Bottom toolbar inside input */}
@@ -348,20 +357,20 @@ export default function DashboardPage() {
                       <PopoverTrigger asChild>
                         <Button variant="ghost" size="sm" className="h-8 px-3 text-gray-400 hover:text-white hover:bg-white/5 gap-2 text-xs">
                           <Paperclip className="h-4 w-4" />
-                          Attach
+                          Adjuntar
                         </Button>
                       </PopoverTrigger>
-                      <PopoverContent className="w-48 p-2 bg-[#1a1a2e] border-white/10" align="start">
+                      <PopoverContent className="w-48 p-2 aura-glass border-white/10" align="start">
                         <button className="w-full flex items-center gap-3 px-3 py-2 text-sm text-gray-300 hover:bg-white/5 rounded-lg transition">
-                          <Image className="h-4 w-4 text-blue-400" />
-                          Image
+                          <Image className="h-4 w-4 text-aura-cyan" />
+                          Imagen
                         </button>
                         <button className="w-full flex items-center gap-3 px-3 py-2 text-sm text-gray-300 hover:bg-white/5 rounded-lg transition">
                           <FileText className="h-4 w-4 text-green-400" />
-                          Document
+                          Documento
                         </button>
                         <button className="w-full flex items-center gap-3 px-3 py-2 text-sm text-gray-300 hover:bg-white/5 rounded-lg transition">
-                          <Link2 className="h-4 w-4 text-purple-400" />
+                          <Link2 className="h-4 w-4 text-aura-magenta" />
                           URL
                         </button>
                       </PopoverContent>
@@ -372,21 +381,21 @@ export default function DashboardPage() {
                       <PopoverTrigger asChild>
                         <Button variant="ghost" size="sm" className="h-8 px-3 text-gray-400 hover:text-white hover:bg-white/5 gap-2 text-xs">
                           <Palette className="h-4 w-4" />
-                          Design
+                          Diseño
                         </Button>
                       </PopoverTrigger>
-                      <PopoverContent className="w-48 p-2 bg-[#1a1a2e] border-white/10" align="start">
+                      <PopoverContent className="w-48 p-2 aura-glass border-white/10" align="start">
                         <button className="w-full flex items-center gap-3 px-3 py-2 text-sm text-gray-300 hover:bg-white/5 rounded-lg transition">
-                          <Layout className="h-4 w-4 text-cyan-400" />
+                          <Layout className="h-4 w-4 text-aura-cyan" />
                           Layout
                         </button>
                         <button className="w-full flex items-center gap-3 px-3 py-2 text-sm text-gray-300 hover:bg-white/5 rounded-lg transition">
                           <Code className="h-4 w-4 text-orange-400" />
-                          Components
+                          Componentes
                         </button>
                         <button className="w-full flex items-center gap-3 px-3 py-2 text-sm text-gray-300 hover:bg-white/5 rounded-lg transition">
-                          <Palette className="h-4 w-4 text-pink-400" />
-                          Theme
+                          <Palette className="h-4 w-4 text-aura-magenta" />
+                          Tema
                         </button>
                       </PopoverContent>
                     </Popover>
@@ -396,16 +405,16 @@ export default function DashboardPage() {
                       <PopoverTrigger asChild>
                         <Button variant="ghost" size="sm" className="h-8 px-3 text-gray-400 hover:text-white hover:bg-white/5 gap-2 text-xs">
                           <Plug2 className="h-4 w-4" />
-                          Connectors
+                          Conectores
                         </Button>
                       </PopoverTrigger>
-                      <PopoverContent className="w-48 p-2 bg-[#1a1a2e] border-white/10" align="start">
+                      <PopoverContent className="w-48 p-2 aura-glass border-white/10" align="start">
                         <button className="w-full flex items-center gap-3 px-3 py-2 text-sm text-gray-300 hover:bg-white/5 rounded-lg transition">
                           <Zap className="h-4 w-4 text-yellow-400" />
                           Supabase
                         </button>
                         <button className="w-full flex items-center gap-3 px-3 py-2 text-sm text-gray-300 hover:bg-white/5 rounded-lg transition">
-                          <Share2 className="h-4 w-4 text-blue-400" />
+                          <Share2 className="h-4 w-4 text-aura-indigo" />
                           Stripe
                         </button>
                         <button className="w-full flex items-center gap-3 px-3 py-2 text-sm text-gray-300 hover:bg-white/5 rounded-lg transition">
@@ -420,14 +429,17 @@ export default function DashboardPage() {
                     <Button variant="ghost" size="icon" className="h-8 w-8 text-gray-400 hover:text-white hover:bg-white/5">
                       <Mic className="h-4 w-4" />
                     </Button>
-                    <Button 
+                    <button
                       onClick={handleSubmit}
                       disabled={!inputValue.trim() || isLoading}
-                      className="h-8 w-8 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-50 disabled:cursor-not-allowed"
-                      size="icon"
+                      className="h-8 w-8 rounded-lg flex items-center justify-center bg-gradient-to-r from-aura-indigo to-aura-cyan hover:shadow-aura-glow-sm disabled:opacity-50 disabled:cursor-not-allowed transition-all"
                     >
-                      <ArrowUp className="h-4 w-4" />
-                    </Button>
+                      {isLoading ? (
+                        <Loader2 className="h-4 w-4 animate-spin text-white" />
+                      ) : (
+                        <ArrowUp className="h-4 w-4 text-white" />
+                      )}
+                    </button>
                   </div>
                 </div>
               </div>
@@ -439,7 +451,7 @@ export default function DashboardPage() {
                 <button
                   key={suggestion.label}
                   onClick={() => setInputValue(suggestion.prompt)}
-                  className="px-4 py-2 text-sm text-gray-400 bg-white/5 hover:bg-white/10 border border-white/5 rounded-full transition-all hover:text-white"
+                  className="px-4 py-2 text-sm text-gray-400 aura-glass hover:bg-white/10 border border-white/5 rounded-full transition-all hover:text-white hover:border-aura-indigo/30"
                 >
                   {suggestion.label}
                 </button>
@@ -451,7 +463,7 @@ export default function DashboardPage() {
           {projects.length > 0 && (
             <button 
               onClick={scrollToProjects}
-              className="mt-12 flex flex-col items-center gap-2 text-gray-500 hover:text-gray-400 transition-colors"
+              className="mt-12 flex flex-col items-center gap-2 text-gray-500 hover:text-aura-cyan transition-colors"
             >
               <span className="text-xs">Ver proyectos ({projects.length})</span>
               <ChevronDown className="h-5 w-5 animate-bounce" />
@@ -470,32 +482,32 @@ export default function DashboardPage() {
           <div className="max-w-7xl mx-auto px-6 py-12">
             <div className="flex items-center justify-between mb-8">
               <div>
-                <h2 className="text-2xl font-bold text-white">Your Projects</h2>
-                <p className="text-gray-500 text-sm mt-1">{projects.length} projects</p>
+                <h2 className="text-2xl font-bold text-white">Tus Proyectos</h2>
+                <p className="text-gray-500 text-sm mt-1">{projects.length} proyectos</p>
               </div>
-              <Button 
-                onClick={() => router.push('/dashboard')}
-                className="gap-2 bg-violet-600 hover:bg-violet-500"
+              <button
+                onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+                className="aura-btn-primary px-4 py-2 rounded-lg text-sm flex items-center gap-2"
               >
                 <Plus className="h-4 w-4" />
-                New Project
-              </Button>
+                <span>Nuevo Proyecto</span>
+              </button>
             </div>
 
             {/* Glassmorphism Project Cards Grid */}
             {isLoadingProjects ? (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                 {[1, 2, 3].map((i) => (
-                  <div key={i} className="h-64 rounded-2xl bg-white/5 animate-pulse" />
+                  <div key={i} className="h-64 rounded-2xl aura-glass animate-pulse" />
                 ))}
               </div>
             ) : projects.length === 0 ? (
               <div className="text-center py-20">
-                <div className="w-16 h-16 rounded-2xl bg-white/5 flex items-center justify-center mx-auto mb-4">
+                <div className="w-16 h-16 rounded-2xl aura-glass flex items-center justify-center mx-auto mb-4">
                   <FolderKanban className="h-8 w-8 text-gray-500" />
                 </div>
-                <h3 className="text-lg font-medium text-white mb-2">No projects yet</h3>
-                <p className="text-gray-500 text-sm">Create your first project using the chat above</p>
+                <h3 className="text-lg font-medium text-white mb-2">Sin proyectos aún</h3>
+                <p className="text-gray-500 text-sm">Crea tu primer proyecto usando el chat de arriba</p>
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -507,7 +519,7 @@ export default function DashboardPage() {
                   return (
                     <div
                       key={project.id}
-                      className="group relative rounded-2xl bg-white/5 backdrop-blur-xl border border-white/10 overflow-hidden hover:border-white/20 transition-all duration-300 cursor-pointer"
+                      className="group relative rounded-2xl aura-glass aura-glass-hover border border-white/10 overflow-hidden hover:border-aura-indigo/30 transition-all duration-300 cursor-pointer"
                       onClick={() => router.push(`/project/${project.id}`)}
                     >
                       {/* Mini Preview Window */}
@@ -516,7 +528,7 @@ export default function DashboardPage() {
                         colors.gradient
                       )}>
                         {/* Fake browser chrome */}
-                        <div className="bg-[#1a1a2e]/80 rounded-lg h-full overflow-hidden">
+                        <div className="bg-aura-black/80 rounded-lg h-full overflow-hidden border border-white/5">
                           <div className="flex items-center gap-1.5 px-3 py-2 border-b border-white/5">
                             <div className="w-2 h-2 rounded-full bg-red-400" />
                             <div className="w-2 h-2 rounded-full bg-yellow-400" />
@@ -530,7 +542,7 @@ export default function DashboardPage() {
                             <div className="h-2 w-3/4 bg-white/5 rounded" />
                             <div className="h-2 w-1/2 bg-white/5 rounded" />
                             <div className="flex gap-2 mt-4">
-                              <div className="h-6 w-16 bg-violet-500/20 rounded" />
+                              <div className="h-6 w-16 bg-aura-indigo/20 rounded" />
                               <div className="h-6 w-12 bg-white/5 rounded" />
                             </div>
                           </div>
@@ -541,11 +553,11 @@ export default function DashboardPage() {
                       <div className="p-4">
                         <div className="flex items-start justify-between">
                           <div className="flex-1 min-w-0">
-                            <h3 className="font-semibold text-white truncate group-hover:text-violet-300 transition-colors">
+                            <h3 className="font-semibold text-white truncate group-hover:text-aura-cyan transition-colors">
                               {project.name}
                             </h3>
                             <p className="text-xs text-gray-500 mt-1">
-                              Updated {formatDate(project.updated_at)}
+                              Actualizado {formatDate(project.updated_at)}
                             </p>
                           </div>
                           <DropdownMenu>
@@ -554,20 +566,20 @@ export default function DashboardPage() {
                                 <MoreHorizontal className="h-4 w-4" />
                               </Button>
                             </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="bg-[#1a1a2e] border-white/10">
+                            <DropdownMenuContent align="end" className="aura-glass border-white/10">
                               <DropdownMenuItem 
                                 onClick={(e) => { e.stopPropagation(); router.push(`/project/${project.id}`) }}
                                 className="text-gray-300 focus:text-white focus:bg-white/5"
                               >
                                 <ExternalLink className="h-4 w-4 mr-2" />
-                                Open
+                                Abrir
                               </DropdownMenuItem>
                               <DropdownMenuItem 
                                 onClick={(e) => { e.stopPropagation(); setRenameProject(project); setNewName(project.name) }}
                                 className="text-gray-300 focus:text-white focus:bg-white/5"
                               >
                                 <Edit3 className="h-4 w-4 mr-2" />
-                                Rename
+                                Renombrar
                               </DropdownMenuItem>
                               <DropdownMenuSeparator className="bg-white/5" />
                               <DropdownMenuItem 
@@ -575,7 +587,7 @@ export default function DashboardPage() {
                                 className="text-red-400 focus:text-red-300 focus:bg-red-500/10"
                               >
                                 <Trash2 className="h-4 w-4 mr-2" />
-                                Delete
+                                Eliminar
                               </DropdownMenuItem>
                             </DropdownMenuContent>
                           </DropdownMenu>
@@ -595,12 +607,12 @@ export default function DashboardPage() {
                 {/* New Project Card */}
                 <button
                   onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-                  className="rounded-2xl border-2 border-dashed border-white/10 hover:border-violet-500/50 h-64 flex flex-col items-center justify-center gap-3 text-gray-500 hover:text-violet-400 transition-all group"
+                  className="rounded-2xl border-2 border-dashed border-white/10 hover:border-aura-indigo/50 h-64 flex flex-col items-center justify-center gap-3 text-gray-500 hover:text-aura-cyan transition-all group"
                 >
-                  <div className="w-12 h-12 rounded-xl bg-white/5 group-hover:bg-violet-500/10 flex items-center justify-center transition-colors">
+                  <div className="w-12 h-12 rounded-xl aura-glass group-hover:bg-aura-indigo/10 flex items-center justify-center transition-colors">
                     <Plus className="h-6 w-6" />
                   </div>
-                  <span className="text-sm font-medium">Create New Project</span>
+                  <span className="text-sm font-medium">Crear Nuevo Proyecto</span>
                 </button>
               </div>
             )}
@@ -610,40 +622,42 @@ export default function DashboardPage() {
 
       {/* Rename Dialog */}
       <Dialog open={!!renameProject} onOpenChange={() => setRenameProject(null)}>
-        <DialogContent className="bg-[#1a1a2e] border-white/10">
+        <DialogContent className="aura-glass border-white/10">
           <DialogHeader>
-            <DialogTitle>Rename Project</DialogTitle>
+            <DialogTitle>Renombrar Proyecto</DialogTitle>
             <DialogDescription className="text-gray-400">
-              Enter a new name for your project.
+              Ingresa un nuevo nombre para tu proyecto.
             </DialogDescription>
           </DialogHeader>
           <Input
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
-            placeholder="Project name"
-            className="bg-white/5 border-white/10"
+            placeholder="Nombre del proyecto"
+            className="bg-white/5 border-white/10 aura-input-focus"
             onKeyDown={(e) => e.key === 'Enter' && handleRename()}
           />
           <DialogFooter>
-            <Button variant="outline" onClick={() => setRenameProject(null)}>Cancel</Button>
-            <Button onClick={handleRename} disabled={!newName.trim()}>Save</Button>
+            <Button variant="outline" onClick={() => setRenameProject(null)} className="border-white/10">Cancelar</Button>
+            <button onClick={handleRename} disabled={!newName.trim()} className="aura-btn-primary px-4 py-2 rounded-lg disabled:opacity-50">
+              <span>Guardar</span>
+            </button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
       {/* Delete Confirmation */}
       <AlertDialog open={!!deleteProject} onOpenChange={() => setDeleteProject(null)}>
-        <AlertDialogContent className="bg-[#1a1a2e] border-white/10">
+        <AlertDialogContent className="aura-glass border-white/10">
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Project</AlertDialogTitle>
+            <AlertDialogTitle>Eliminar Proyecto</AlertDialogTitle>
             <AlertDialogDescription className="text-gray-400">
-              Are you sure you want to delete "{deleteProject?.name}"? This action cannot be undone.
+              ¿Estás seguro de eliminar "{deleteProject?.name}"? Esta acción no se puede deshacer.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel className="bg-white/5 border-white/10 hover:bg-white/10">Cancel</AlertDialogCancel>
+            <AlertDialogCancel className="aura-glass border-white/10 hover:bg-white/10">Cancelar</AlertDialogCancel>
             <AlertDialogAction onClick={handleDelete} className="bg-red-600 hover:bg-red-500">
-              Delete
+              Eliminar
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

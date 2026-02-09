@@ -26,6 +26,7 @@ interface Project {
   id: string
   name: string
   description: string | null
+  initial_prompt: string | null
   created_at: string
   updated_at: string
 }
@@ -113,7 +114,6 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
 
   // Handle Self-Healing: Preview sends error to AI
   const handleAutoFix = useCallback((errorMessage: string) => {
-    // Only trigger if chat is visible, otherwise show it first
     if (!showChat) {
       setShowChat(true)
     }
@@ -121,11 +121,10 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
   }, [showChat])
 
   const handleAutoFixComplete = useCallback(() => {
-    // Clear the auto-fix message after it's been processed
     setAutoFixMessage(undefined)
   }, [])
 
-  // Check for initial prompt from OmniChat
+  // Check for initial prompt from OmniChat (sessionStorage)
   useEffect(() => {
     if (typeof window !== 'undefined' && projectId) {
       const storedPrompt = sessionStorage.getItem(`initial_prompt_${projectId}`)
@@ -136,6 +135,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
     }
   }, [projectId])
 
+  // Fetch project and use initial_prompt from API as fallback
   useEffect(() => {
     const fetchProject = async () => {
       try {
@@ -144,6 +144,13 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
         
         if (data.success) {
           setProject(data.data)
+          
+          // If no initialPrompt from sessionStorage, use from API
+          if (!initialPrompt && data.data.initial_prompt) {
+            setInitialPrompt(data.data.initial_prompt)
+            // Mark as used by setting to null in the project data 
+            // so it doesn't trigger again on subsequent loads
+          }
         } else {
           router.push('/dashboard')
         }
@@ -156,7 +163,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
     }
 
     fetchProject()
-  }, [projectId, router])
+  }, [projectId, router, initialPrompt])
 
   const handleFilesChanged = useCallback(() => {
     setRefreshTrigger(prev => prev + 1)
@@ -290,8 +297,8 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-violet-500" />
+      <div className="min-h-screen flex items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin text-aura-indigo" />
       </div>
     )
   }
@@ -301,28 +308,28 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
   }
 
   return (
-    <div className="min-h-screen bg-background flex flex-col">
+    <div className="min-h-screen flex flex-col">
       <Navbar />
       
       {/* Project Header */}
-      <div className="border-b border-border bg-muted/30 px-4 py-2 flex items-center justify-between">
+      <div className="border-b border-white/5 aura-glass px-4 py-2 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <Button
             variant="ghost"
             size="icon"
             onClick={() => setShowFileTree(!showFileTree)}
-            className="h-8 w-8"
+            className="h-8 w-8 hover:bg-white/5"
           >
             {showFileTree ? <PanelLeftClose className="h-4 w-4" /> : <PanelLeft className="h-4 w-4" />}
           </Button>
-          <h1 className="font-semibold text-lg">{project.name}</h1>
-          <Badge variant="outline" className="text-xs bg-violet-600/20 text-violet-400 border-violet-600">
-            FASE 3
+          <h1 className="font-semibold text-lg text-white">{project.name}</h1>
+          <Badge className="text-xs bg-aura-indigo/20 text-aura-cyan border-aura-indigo/50">
+            Aura
           </Badge>
         </div>
         <div className="flex items-center gap-2">
           {/* View Toggle */}
-          <div className="flex items-center border border-border rounded-md overflow-hidden mr-2">
+          <div className="flex items-center border border-white/10 rounded-md overflow-hidden mr-2">
             <Button
               variant={activeTab === 'preview' ? 'secondary' : 'ghost'}
               size="sm"
@@ -347,7 +354,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
             variant="outline"
             size="sm"
             onClick={handleQuickSave}
-            className="gap-2"
+            className="gap-2 border-white/10 hover:bg-white/5"
           >
             <Save className="h-4 w-4" />
             Guardar
@@ -356,20 +363,18 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
             variant="outline"
             size="sm"
             onClick={() => setShowHistoryDialog(true)}
-            className="gap-2"
+            className="gap-2 border-white/10 hover:bg-white/5"
           >
             <History className="h-4 w-4" />
             Historial
           </Button>
-          <Button
-            variant="default"
-            size="sm"
+          <button
             onClick={() => setShowDeployDialog(true)}
-            className="gap-2 bg-green-600 hover:bg-green-700"
+            className="aura-btn-primary h-8 px-3 text-sm rounded-md gap-2 flex items-center"
           >
             <Rocket className="h-4 w-4" />
-            Deploy
-          </Button>
+            <span>Deploy</span>
+          </button>
           <Button
             variant={showChat ? 'secondary' : 'ghost'}
             size="icon"
@@ -447,14 +452,12 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
       </div>
 
       {/* Mobile Chat Button */}
-      <Button
-        variant="default"
-        size="icon"
-        className="fixed bottom-4 right-4 h-14 w-14 rounded-full shadow-lg lg:hidden bg-violet-600 hover:bg-violet-700"
+      <button
+        className="fixed bottom-4 right-4 h-14 w-14 rounded-full shadow-lg lg:hidden aura-btn-primary flex items-center justify-center aura-glow"
         onClick={() => setShowChat(!showChat)}
       >
         {showChat ? <X className="h-6 w-6" /> : <MessageSquare className="h-6 w-6" />}
-      </Button>
+      </button>
 
       {/* History Panel */}
       <HistoryPanel

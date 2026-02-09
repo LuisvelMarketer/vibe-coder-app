@@ -6,6 +6,69 @@ import { cloneTemplate } from '@/lib/templates'
 
 export const dynamic = 'force-dynamic'
 
+// Helper function to generate a smart project name from the prompt
+function generateProjectName(prompt: string): string {
+  const promptLower = prompt.toLowerCase()
+  
+  // Keywords to identify project types
+  const projectTypes: Record<string, string[]> = {
+    'Dashboard': ['dashboard', 'admin panel', 'analytics', 'metrics', 'panel de control'],
+    'E-commerce': ['ecommerce', 'e-commerce', 'tienda', 'store', 'shop', 'cart', 'checkout', 'productos'],
+    'Blog': ['blog', 'article', 'post', 'content', 'cms', 'publicaciones'],
+    'Portfolio': ['portfolio', 'portafolio', 'showcase', 'projects', 'gallery', 'galería'],
+    'Landing Page': ['landing', 'marketing', 'saas', 'startup', 'producto'],
+    'Chat App': ['chat', 'messaging', 'messenger', 'conversación'],
+    'AI App': ['ai', 'chatbot', 'gpt', 'inteligencia artificial', 'machine learning'],
+    'Todo App': ['todo', 'task', 'tareas', 'lista', 'checklist'],
+    'Social App': ['social', 'network', 'feed', 'followers', 'red social'],
+    'API Service': ['api', 'backend', 'rest', 'graphql', 'servicio'],
+    'Game': ['game', 'juego', 'gaming', 'play'],
+    'Music App': ['music', 'música', 'spotify', 'playlist', 'audio'],
+    'Video App': ['video', 'streaming', 'youtube', 'player'],
+    'Weather App': ['weather', 'clima', 'forecast', 'temperatura'],
+    'Finance App': ['finance', 'finanzas', 'banking', 'payment', 'crypto', 'wallet'],
+    'Calendar App': ['calendar', 'calendario', 'events', 'schedule', 'booking'],
+    'CRM': ['crm', 'customer', 'sales', 'leads', 'clientes'],
+    'Education App': ['education', 'learning', 'course', 'tutorial', 'educación'],
+    'Health App': ['health', 'salud', 'fitness', 'workout', 'medical'],
+    'Recipe App': ['recipe', 'receta', 'cooking', 'food', 'comida'],
+  }
+  
+  // Find matching project type
+  for (const [type, keywords] of Object.entries(projectTypes)) {
+    if (keywords.some(keyword => promptLower.includes(keyword))) {
+      // Add a modifier based on other keywords
+      if (promptLower.includes('modern') || promptLower.includes('moderno')) {
+        return `Modern ${type}`
+      }
+      if (promptLower.includes('simple') || promptLower.includes('minimal')) {
+        return `Minimal ${type}`
+      }
+      if (promptLower.includes('advanced') || promptLower.includes('avanzado')) {
+        return `Advanced ${type}`
+      }
+      if (promptLower.includes('pro') || promptLower.includes('professional')) {
+        return `${type} Pro`
+      }
+      return type
+    }
+  }
+  
+  // If no match, extract first meaningful words
+  const words = prompt
+    .replace(/[^a-zA-Z0-9\sáéíóúÁÉÍÓÚñÑ]/g, ' ')
+    .split(/\s+/)
+    .filter(w => w.length > 2 && !['create', 'build', 'make', 'crear', 'construir', 'hacer', 'una', 'app', 'application', 'website', 'web', 'the', 'for', 'with', 'con', 'para'].includes(w.toLowerCase()))
+    .slice(0, 3)
+    .map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+  
+  if (words.length > 0) {
+    return words.join(' ')
+  }
+  
+  return 'New Project'
+}
+
 // GET /api/projects - List user's projects
 export async function GET(request: NextRequest) {
   try {
@@ -77,6 +140,12 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json()
+    
+    // If initial_prompt is provided but name is generic, generate a smart name
+    if (body.initial_prompt && (!body.name || body.name === 'New Project' || body.name.length > 50)) {
+      body.name = generateProjectName(body.initial_prompt)
+    }
+    
     const validation = createProjectSchema.safeParse(body)
 
     if (!validation.success) {
@@ -86,9 +155,9 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const { name, description, template_id } = validation.data
+    const { name, description, template_id, initial_prompt } = validation.data
 
-    // Create project
+    // Create project with initial_prompt
     const { data: project, error: projectError } = await supabase
       .from('projects')
       .insert({
@@ -96,6 +165,7 @@ export async function POST(request: NextRequest) {
         name,
         description: description ?? null,
         template_id: template_id ?? null,
+        initial_prompt: initial_prompt ?? null,
       })
       .select()
       .single()
@@ -109,7 +179,7 @@ export async function POST(request: NextRequest) {
     }
 
     // If template selected, clone template files
-    if (template_id) {
+    if (template_id && template_id !== 'empty') {
       const templateFiles = cloneTemplate(template_id)
       if (templateFiles.length > 0) {
         const filesToInsert = templateFiles.map(file => ({
