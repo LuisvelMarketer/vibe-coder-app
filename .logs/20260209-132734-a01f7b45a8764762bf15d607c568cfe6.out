@@ -1,2 +1,0 @@
-app/api/projects/route.ts(115,45): error TS2345: Argument of type 'Template' is not assignable to parameter of type 'string'.
-exit_code=2

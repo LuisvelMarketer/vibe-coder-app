@@ -59,3 +59,4 @@ prisma/*.db-journal
 
 # Abacus internal
 .abacus.donotdelete
+.logs/

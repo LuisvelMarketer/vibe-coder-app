@@ -1,6 +1,0 @@
-[master 7aaeb9f] File orchestrator, action terminal, project grid
- 6 files changed, 998 insertions(+), 194 deletions(-)
- create mode 100644 nextjs_space/app/api/projects/[id]/files/batch/route.ts
- create mode 100644 nextjs_space/components/action-terminal.tsx
- create mode 100644 nextjs_space/components/project-grid.tsx
-###7aaeb9f2b4c38875d54688e8d354bc664e052263###
