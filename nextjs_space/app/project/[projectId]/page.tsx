@@ -2,9 +2,12 @@
 
 import { useEffect, useState, use, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
-import { Settings, History, Save, Loader2 } from 'lucide-react'
+import { 
+  Settings, History, Save, Loader2, Download, Rocket, 
+  PanelLeftClose, PanelLeft, FileCode, Eye 
+} from 'lucide-react'
 import { Navbar } from '@/components/navbar'
-import { Sidebar } from '@/components/sidebar'
+import { FileTree } from '@/components/file-tree'
 import { PreviewPanel } from '@/components/preview/preview-panel'
 import { ChatPanel } from '@/components/chat/chat-panel'
 import { Button } from '@/components/ui/button'
@@ -21,10 +24,13 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { toast } from 'sonner'
 
 interface Project {
   id: string
@@ -45,8 +51,10 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
   const router = useRouter()
   const [project, setProject] = useState<Project | null>(null)
   const [isLoading, setIsLoading] = useState(true)
-  const [showSidebar, setShowSidebar] = useState(true)
+  const [showFileTree, setShowFileTree] = useState(true)
   const [refreshTrigger, setRefreshTrigger] = useState(0)
+  const [selectedFile, setSelectedFile] = useState<{ path: string; content: string } | null>(null)
+  const [activeTab, setActiveTab] = useState<'preview' | 'code'>('preview')
   
   // Snapshot state
   const [snapshots, setSnapshots] = useState<Snapshot[]>([])
@@ -55,6 +63,12 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
   const [isSavingSnapshot, setIsSavingSnapshot] = useState(false)
   const [showHistoryDialog, setShowHistoryDialog] = useState(false)
   const [isRestoringSnapshot, setIsRestoringSnapshot] = useState(false)
+  
+  // Export state
+  const [isExporting, setIsExporting] = useState(false)
+  
+  // Deploy dialog
+  const [showDeployDialog, setShowDeployDialog] = useState(false)
 
   useEffect(() => {
     const fetchProject = async () => {
@@ -100,6 +114,11 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
     setRefreshTrigger(prev => prev + 1)
   }
 
+  const handleFileSelect = (path: string, content: string) => {
+    setSelectedFile({ path, content })
+    setActiveTab('code')
+  }
+
   const handleSaveSnapshot = async () => {
     if (!snapshotName.trim()) return
     
@@ -116,9 +135,11 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
         setShowSnapshotDialog(false)
         setSnapshotName('')
         fetchSnapshots()
+        toast.success('Versión guardada correctamente')
       }
     } catch (error) {
       console.error('Failed to save snapshot:', error)
+      toast.error('Error al guardar la versión')
     } finally {
       setIsSavingSnapshot(false)
     }
@@ -136,11 +157,41 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
       if (data.success) {
         setShowHistoryDialog(false)
         setRefreshTrigger(prev => prev + 1)
+        toast.success('Proyecto restaurado correctamente')
       }
     } catch (error) {
       console.error('Failed to restore snapshot:', error)
+      toast.error('Error al restaurar la versión')
     } finally {
       setIsRestoringSnapshot(false)
+    }
+  }
+
+  const handleExportZip = async () => {
+    setIsExporting(true)
+    try {
+      const response = await fetch(`/api/projects/${projectId}/export`)
+      
+      if (!response.ok) {
+        throw new Error('Export failed')
+      }
+      
+      const blob = await response.blob()
+      const url = window.URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `${project?.name || 'project'}_export.zip`
+      document.body.appendChild(a)
+      a.click()
+      window.URL.revokeObjectURL(url)
+      document.body.removeChild(a)
+      
+      toast.success('Proyecto exportado correctamente')
+    } catch (error) {
+      console.error('Export failed:', error)
+      toast.error('Error al exportar el proyecto')
+    } finally {
+      setIsExporting(false)
     }
   }
 
@@ -163,9 +214,17 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
       {/* Project Header */}
       <div className="border-b border-border bg-muted/30 px-4 py-2 flex items-center justify-between">
         <div className="flex items-center gap-3">
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => setShowFileTree(!showFileTree)}
+            className="h-8 w-8"
+          >
+            {showFileTree ? <PanelLeftClose className="h-4 w-4" /> : <PanelLeft className="h-4 w-4" />}
+          </Button>
           <h1 className="font-semibold text-lg">{project.name}</h1>
-          <Badge variant="outline" className="text-xs">
-            FASE 2
+          <Badge variant="outline" className="text-xs bg-violet-600/20 text-violet-400 border-violet-600">
+            FASE 3
           </Badge>
         </div>
         <div className="flex items-center gap-2">
@@ -176,7 +235,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
             className="gap-2"
           >
             <Save className="h-4 w-4" />
-            Guardar Versión
+            Guardar
           </Button>
           <Button
             variant="outline"
@@ -187,41 +246,109 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
             <History className="h-4 w-4" />
             Historial
           </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon">
-                <Settings className="h-4 w-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => setShowSidebar(!showSidebar)}>
-                {showSidebar ? 'Ocultar' : 'Mostrar'} Sidebar
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleExportZip}
+            disabled={isExporting}
+            className="gap-2"
+          >
+            {isExporting ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Download className="h-4 w-4" />
+            )}
+            Exportar ZIP
+          </Button>
+          <Button
+            variant="default"
+            size="sm"
+            onClick={() => setShowDeployDialog(true)}
+            className="gap-2 bg-green-600 hover:bg-green-700"
+          >
+            <Rocket className="h-4 w-4" />
+            Deploy
+          </Button>
         </div>
       </div>
 
       <div className="flex-1 flex overflow-hidden">
-        {/* Sidebar */}
-        {showSidebar && (
-          <div className="w-64 flex-shrink-0 border-r border-border">
-            <Sidebar />
+        {/* File Tree Sidebar */}
+        {showFileTree && (
+          <div className="w-56 flex-shrink-0 border-r border-border">
+            <FileTree 
+              projectId={projectId}
+              onFileSelect={handleFileSelect}
+              onRefresh={handleFilesChanged}
+              refreshTrigger={refreshTrigger}
+            />
           </div>
         )}
 
         {/* Main Content */}
         <div className="flex-1 flex overflow-hidden">
-          {/* Preview Panel */}
-          <div className="flex-1 min-w-0">
-            <PreviewPanel 
-              projectId={projectId} 
-              refreshTrigger={refreshTrigger}
-            />
+          {/* Preview/Code Panel */}
+          <div className="flex-1 min-w-0 flex flex-col">
+            {/* Tab Switcher for mobile */}
+            <div className="lg:hidden flex items-center gap-2 p-2 border-b border-border">
+              <Button
+                variant={activeTab === 'preview' ? 'default' : 'ghost'}
+                size="sm"
+                onClick={() => setActiveTab('preview')}
+                className="gap-2"
+              >
+                <Eye className="h-4 w-4" />
+                Preview
+              </Button>
+              <Button
+                variant={activeTab === 'code' ? 'default' : 'ghost'}
+                size="sm"
+                onClick={() => setActiveTab('code')}
+                className="gap-2"
+              >
+                <FileCode className="h-4 w-4" />
+                Código
+              </Button>
+            </div>
+            
+            {/* Desktop: Always show preview */}
+            <div className="hidden lg:flex flex-1">
+              <PreviewPanel 
+                projectId={projectId} 
+                refreshTrigger={refreshTrigger}
+              />
+            </div>
+            
+            {/* Mobile: Show based on tab */}
+            <div className="flex-1 lg:hidden">
+              {activeTab === 'preview' ? (
+                <PreviewPanel 
+                  projectId={projectId} 
+                  refreshTrigger={refreshTrigger}
+                />
+              ) : (
+                <div className="h-full bg-[#0d1117] p-4">
+                  {selectedFile ? (
+                    <div>
+                      <div className="text-xs text-muted-foreground mb-2 font-mono">
+                        {selectedFile.path}
+                      </div>
+                      <pre className="text-sm text-gray-300 overflow-auto">
+                        <code>{selectedFile.content}</code>
+                      </pre>
+                    </div>
+                  ) : (
+                    <div className="text-center text-muted-foreground">
+                      Selecciona un archivo del árbol
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Chat Panel */}
-          <div className="w-96 flex-shrink-0">
+          <div className="w-96 flex-shrink-0 hidden lg:block">
             <ChatPanel 
               projectId={projectId}
               onFilesChanged={handleFilesChanged}
@@ -253,9 +380,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
               onClick={handleSaveSnapshot}
               disabled={!snapshotName.trim() || isSavingSnapshot}
             >
-              {isSavingSnapshot ? (
-                <Loader2 className="h-4 w-4 animate-spin mr-2" />
-              ) : null}
+              {isSavingSnapshot && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
               Guardar
             </Button>
           </DialogFooter>
@@ -304,6 +429,73 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
           </ScrollArea>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowHistoryDialog(false)}>
+              Cerrar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Deploy Dialog */}
+      <Dialog open={showDeployDialog} onOpenChange={setShowDeployDialog}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Deploy a Producción</DialogTitle>
+            <DialogDescription>
+              Conecta tu cuenta de Vercel o Netlify para desplegar tu proyecto.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="p-4 border border-border rounded-lg">
+              <div className="flex items-center gap-3 mb-3">
+                <div className="w-10 h-10 bg-black rounded-lg flex items-center justify-center">
+                  <span className="text-white font-bold">▲</span>
+                </div>
+                <div>
+                  <h4 className="font-semibold">Vercel</h4>
+                  <p className="text-xs text-muted-foreground">Deploy instantáneo con preview</p>
+                </div>
+              </div>
+              <Button variant="outline" className="w-full" disabled>
+                Conectar Vercel (Próximamente)
+              </Button>
+            </div>
+            
+            <div className="p-4 border border-border rounded-lg">
+              <div className="flex items-center gap-3 mb-3">
+                <div className="w-10 h-10 bg-[#00c7b7] rounded-lg flex items-center justify-center">
+                  <span className="text-white font-bold">N</span>
+                </div>
+                <div>
+                  <h4 className="font-semibold">Netlify</h4>
+                  <p className="text-xs text-muted-foreground">CI/CD y funciones serverless</p>
+                </div>
+              </div>
+              <Button variant="outline" className="w-full" disabled>
+                Conectar Netlify (Próximamente)
+              </Button>
+            </div>
+
+            <div className="bg-muted/50 p-4 rounded-lg">
+              <p className="text-sm text-muted-foreground">
+                <strong>Alternativa:</strong> Puedes exportar tu proyecto como ZIP y 
+                desplegarlo manualmente en cualquier plataforma.
+              </p>
+              <Button 
+                variant="secondary" 
+                size="sm" 
+                className="mt-2 gap-2"
+                onClick={() => {
+                  setShowDeployDialog(false)
+                  handleExportZip()
+                }}
+              >
+                <Download className="h-4 w-4" />
+                Exportar ZIP
+              </Button>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowDeployDialog(false)}>
               Cerrar
             </Button>
           </DialogFooter>

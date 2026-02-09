@@ -1,4 +1,4 @@
-// Core Types for Vibe Coding Platform - FASE 2
+// Core Types for Vibe Coding Platform - FASE 3
 
 export interface User {
   id: string
@@ -50,6 +50,7 @@ export interface AgenticAction {
   payload: {
     file_path?: string
     content?: string
+    old_content?: string // For diff viewing
     package_name?: string
     command?: string
     code_snippet?: string
@@ -69,6 +70,7 @@ export interface ChatMessage {
   actions?: AgenticAction[]
   timestamp: string
   isStreaming?: boolean
+  tokensUsed?: number
 }
 
 // API Response Types
@@ -78,11 +80,13 @@ export interface ApiResponse<T> {
   error?: string
 }
 
-// Template Types
+// Template Types - FASE 3
 export interface Template {
   id: string
   name: string
   description: string
+  icon?: string
+  category?: string
   files: TemplateFile[]
 }
 
@@ -106,4 +110,33 @@ export interface ChatState {
   messages: ChatMessage[]
   isLoading: boolean
   error: string | null
+}
+
+// Token tracking - FASE 3
+export interface TokenUsage {
+  promptTokens: number
+  completionTokens: number
+  totalTokens: number
+  estimatedCost: number // In USD
+}
+
+export interface SessionStats {
+  totalTokens: number
+  totalCost: number
+  messageCount: number
+  filesCreated: number
+  filesUpdated: number
+}
+
+// File change tracking for diff - FASE 3
+export interface FileChange {
+  path: string
+  oldContent: string
+  newContent: string
+  type: 'create' | 'update' | 'delete'
+}
+
+export interface PendingChanges {
+  changes: FileChange[]
+  messageId: string
 }

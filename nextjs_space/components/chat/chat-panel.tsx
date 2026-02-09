@@ -1,26 +1,55 @@
 'use client'
 
 import { useState, useRef, useEffect, useCallback } from 'react'
-import { Send, Bot, User, Loader2, Sparkles, AlertCircle, CheckCircle2, FileCode, Trash2 } from 'lucide-react'
+import { Send, Bot, User, Loader2, Sparkles, AlertCircle, CheckCircle2, FileCode, Trash2, Eye } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Badge } from '@/components/ui/badge'
-import type { ChatMessage, AgenticAction } from '@/lib/types'
-import { getCleanResponse, executeAction } from '@/lib/ai/actions'
+import { DiffViewer } from '@/components/diff-viewer'
+import { TokenTracker, useSessionStats } from '@/components/token-tracker'
+import type { ChatMessage, AgenticAction, FileChange, PendingChanges, SessionStats } from '@/lib/types'
+import { parseActions, getCleanResponse } from '@/lib/ai/actions'
 
 interface ChatPanelProps {
   projectId?: string
   onFilesChanged?: () => void
+  existingFiles?: Map<string, string>
 }
 
-export function ChatPanel({ projectId, onFilesChanged }: ChatPanelProps) {
+export function ChatPanel({ projectId, onFilesChanged, existingFiles = new Map() }: ChatPanelProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [input, setInput] = useState('')
   const [isLoading, setIsLoading] = useState(false)
   const [streamingContent, setStreamingContent] = useState('')
+  const [pendingChanges, setPendingChanges] = useState<PendingChanges | null>(null)
+  const [isApplyingChanges, setIsApplyingChanges] = useState(false)
+  const [filesMap, setFilesMap] = useState<Map<string, string>>(existingFiles)
   const scrollRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  
+  const { stats, addTokens, addMessage, addFileCreated, addFileUpdated, resetStats } = useSessionStats()
+
+  // Fetch existing files when projectId changes
+  useEffect(() => {
+    const fetchFiles = async () => {
+      if (!projectId) return
+      try {
+        const response = await fetch(`/api/projects/${projectId}/files`)
+        const data = await response.json()
+        if (data.success && data.data) {
+          const map = new Map<string, string>()
+          for (const file of data.data) {
+            map.set(file.file_path, file.file_content)
+          }
+          setFilesMap(map)
+        }
+      } catch (error) {
+        console.error('Failed to fetch files:', error)
+      }
+    }
+    fetchFiles()
+  }, [projectId])
 
   const scrollToBottom = useCallback(() => {
     if (scrollRef.current) {
@@ -30,7 +59,77 @@ export function ChatPanel({ projectId, onFilesChanged }: ChatPanelProps) {
 
   useEffect(() => {
     scrollToBottom()
-  }, [messages, streamingContent, scrollToBottom])
+  }, [messages, streamingContent, pendingChanges, scrollToBottom])
+
+  const extractFileChanges = (actions: AgenticAction[]): FileChange[] => {
+    const changes: FileChange[] = []
+    
+    for (const action of actions) {
+      if (action.type === 'CREATE_FILE' && action.payload.file_path) {
+        changes.push({
+          path: action.payload.file_path,
+          oldContent: filesMap.get(action.payload.file_path) || '',
+          newContent: action.payload.content || '',
+          type: filesMap.has(action.payload.file_path) ? 'update' : 'create'
+        })
+      } else if (action.type === 'UPDATE_FILE' && action.payload.file_path) {
+        changes.push({
+          path: action.payload.file_path,
+          oldContent: filesMap.get(action.payload.file_path) || '',
+          newContent: action.payload.content || '',
+          type: 'update'
+        })
+      } else if (action.type === 'DELETE_FILE' && action.payload.file_path) {
+        changes.push({
+          path: action.payload.file_path,
+          oldContent: filesMap.get(action.payload.file_path) || '',
+          newContent: '',
+          type: 'delete'
+        })
+      }
+    }
+    
+    return changes
+  }
+
+  const applyChanges = async (changes: FileChange[]) => {
+    setIsApplyingChanges(true)
+    
+    try {
+      for (const change of changes) {
+        if (change.type === 'delete') {
+          await fetch(`/api/projects/${projectId}/files?path=${encodeURIComponent(change.path)}`, {
+            method: 'DELETE'
+          })
+          filesMap.delete(change.path)
+        } else {
+          await fetch(`/api/projects/${projectId}/files`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              file_path: change.path,
+              file_content: change.newContent
+            })
+          })
+          filesMap.set(change.path, change.newContent)
+          
+          if (change.type === 'create') {
+            addFileCreated()
+          } else {
+            addFileUpdated()
+          }
+        }
+      }
+      
+      setFilesMap(new Map(filesMap))
+      setPendingChanges(null)
+      onFilesChanged?.()
+    } catch (error) {
+      console.error('Failed to apply changes:', error)
+    } finally {
+      setIsApplyingChanges(false)
+    }
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -48,6 +147,7 @@ export function ChatPanel({ projectId, onFilesChanged }: ChatPanelProps) {
     setInput('')
     setIsLoading(true)
     setStreamingContent('')
+    addMessage()
 
     try {
       const response = await fetch('/api/chat', {
@@ -87,32 +187,34 @@ export function ChatPanel({ projectId, onFilesChanged }: ChatPanelProps) {
                 fullContent += parsed.content
                 setStreamingContent(fullContent)
               } else if (parsed.type === 'done') {
-                // Execute actions if any
+                // Parse actions from complete response
                 const actions: AgenticAction[] = parsed.actions || []
+                const fileChanges = extractFileChanges(actions)
                 
-                for (const action of actions) {
-                  if (action.type === 'CREATE_FILE' || action.type === 'UPDATE_FILE' || action.type === 'DELETE_FILE') {
-                    const result = await executeAction(action, projectId, '', '')
-                    action.executed = true
-                    action.result = result
-                  }
-                }
-
-                // If we had file actions, notify parent
-                if (actions.some(a => ['CREATE_FILE', 'UPDATE_FILE', 'DELETE_FILE'].includes(a.type))) {
-                  onFilesChanged?.()
-                }
-
+                // Estimate tokens (rough approximation)
+                const promptTokens = Math.ceil(userMessage.content.length / 4)
+                const completionTokens = Math.ceil(fullContent.length / 4)
+                addTokens(promptTokens, completionTokens)
+                
                 const assistantMessage: ChatMessage = {
                   id: crypto.randomUUID(),
                   role: 'assistant',
                   content: parsed.content,
                   actions: actions,
-                  timestamp: new Date().toISOString()
+                  timestamp: new Date().toISOString(),
+                  tokensUsed: promptTokens + completionTokens
                 }
                 
                 setMessages(prev => [...prev, assistantMessage])
                 setStreamingContent('')
+                
+                // If there are file changes, show diff viewer
+                if (fileChanges.length > 0) {
+                  setPendingChanges({
+                    changes: fileChanges,
+                    messageId: assistantMessage.id
+                  })
+                }
               } else if (parsed.type === 'error') {
                 throw new Error(parsed.error)
               }
@@ -152,25 +254,20 @@ export function ChatPanel({ projectId, onFilesChanged }: ChatPanelProps) {
     }
 
     const labels: Record<string, string> = {
-      CREATE_FILE: 'Creado',
-      UPDATE_FILE: 'Actualizado',
-      DELETE_FILE: 'Eliminado',
+      CREATE_FILE: 'Crear',
+      UPDATE_FILE: 'Modificar',
+      DELETE_FILE: 'Eliminar',
     }
 
     return (
       <Badge 
         key={action.timestamp + action.payload.file_path}
-        variant={action.result?.success ? 'default' : 'destructive'}
+        variant={action.result?.success ? 'default' : 'secondary'}
         className="flex items-center gap-1 text-xs"
       >
         {icons[action.type]}
         <span>{labels[action.type] || action.type}</span>
         <span className="font-mono text-[10px]">{action.payload.file_path}</span>
-        {action.result?.success ? (
-          <CheckCircle2 className="h-3 w-3 text-green-400" />
-        ) : action.result?.error ? (
-          <AlertCircle className="h-3 w-3" />
-        ) : null}
       </Badge>
     )
   }
@@ -198,6 +295,11 @@ export function ChatPanel({ projectId, onFilesChanged }: ChatPanelProps) {
               {message.actions.map(renderActionBadge)}
             </div>
           )}
+          {message.tokensUsed && (
+            <div className="text-xs text-muted-foreground mt-1">
+              ~{message.tokensUsed} tokens
+            </div>
+          )}
         </div>
       </div>
     )
@@ -220,12 +322,12 @@ export function ChatPanel({ projectId, onFilesChanged }: ChatPanelProps) {
   return (
     <div className="flex flex-col h-full bg-background border-l border-border">
       {/* Header */}
-      <div className="flex items-center gap-2 p-4 border-b border-border bg-muted/30">
-        <Sparkles className="h-5 w-5 text-violet-500" />
-        <h2 className="font-semibold">Chat Agéntico</h2>
-        <Badge variant="secondary" className="ml-auto">
-          FASE 2
-        </Badge>
+      <div className="flex items-center justify-between p-4 border-b border-border bg-muted/30">
+        <div className="flex items-center gap-2">
+          <Sparkles className="h-5 w-5 text-violet-500" />
+          <h2 className="font-semibold">Chat Agéntico</h2>
+        </div>
+        <TokenTracker sessionStats={stats} />
       </div>
 
       {/* Messages */}
@@ -236,6 +338,7 @@ export function ChatPanel({ projectId, onFilesChanged }: ChatPanelProps) {
               <Bot className="h-12 w-12 mx-auto mb-4 text-violet-500/50" />
               <p className="text-sm">¡Hola! Soy tu asistente de desarrollo.</p>
               <p className="text-xs mt-2">Puedo crear archivos, modificar código y explicarte conceptos.</p>
+              <p className="text-xs mt-1 text-violet-400">Verás un diff de los cambios antes de aplicarlos.</p>
             </div>
           )}
           
@@ -255,6 +358,18 @@ export function ChatPanel({ projectId, onFilesChanged }: ChatPanelProps) {
               </div>
             </div>
           )}
+
+          {/* Diff Viewer for pending changes */}
+          {pendingChanges && pendingChanges.changes.length > 0 && (
+            <div className="p-4">
+              <DiffViewer
+                changes={pendingChanges.changes}
+                onAccept={(selectedChanges) => applyChanges(selectedChanges)}
+                onReject={() => setPendingChanges(null)}
+                isApplying={isApplyingChanges}
+              />
+            </div>
+          )}
         </div>
       </ScrollArea>
 
@@ -268,13 +383,13 @@ export function ChatPanel({ projectId, onFilesChanged }: ChatPanelProps) {
             onKeyDown={handleKeyDown}
             placeholder="Escribe tu mensaje... (Enter para enviar, Shift+Enter para nueva línea)"
             className="min-h-[60px] max-h-[200px] resize-none"
-            disabled={isLoading}
+            disabled={isLoading || !!pendingChanges}
           />
           <Button 
             type="submit" 
             size="icon"
             className="h-[60px] w-[60px] bg-violet-600 hover:bg-violet-700"
-            disabled={isLoading || !input.trim()}
+            disabled={isLoading || !input.trim() || !!pendingChanges}
           >
             {isLoading ? (
               <Loader2 className="h-5 w-5 animate-spin" />
@@ -283,6 +398,11 @@ export function ChatPanel({ projectId, onFilesChanged }: ChatPanelProps) {
             )}
           </Button>
         </form>
+        {pendingChanges && (
+          <p className="text-xs text-amber-500 mt-2">
+            ⚠️ Revisa y acepta/rechaza los cambios antes de continuar
+          </p>
+        )}
       </div>
     </div>
   )

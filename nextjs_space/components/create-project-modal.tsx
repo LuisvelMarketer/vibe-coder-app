@@ -1,9 +1,23 @@
 'use client'
 
 import { useState } from 'react'
-import { X, FolderPlus, Layout, Loader2 } from 'lucide-react'
-import { templates } from '@/lib/templates'
 import { useRouter } from 'next/navigation'
+import { Loader2, Check, Sparkles } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
+import { Label } from '@/components/ui/label'
+import { Badge } from '@/components/ui/badge'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { ScrollArea } from '@/components/ui/scroll-area'
+import { templates, getTemplatesByCategory } from '@/lib/templates'
 
 interface CreateProjectModalProps {
   isOpen: boolean
@@ -11,19 +25,20 @@ interface CreateProjectModalProps {
 }
 
 export function CreateProjectModal({ isOpen, onClose }: CreateProjectModalProps) {
+  const router = useRouter()
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
-  const [selectedTemplate, setSelectedTemplate] = useState<string | null>(null)
+  const [selectedTemplate, setSelectedTemplate] = useState('empty')
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
-  const router = useRouter()
 
-  if (!isOpen) return null
+  const templatesByCategory = getTemplatesByCategory()
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    
     if (!name.trim()) {
-      setError('Project name is required')
+      setError('El nombre del proyecto es requerido')
       return
     }
 
@@ -31,164 +46,150 @@ export function CreateProjectModal({ isOpen, onClose }: CreateProjectModalProps)
     setError('')
 
     try {
-      const res = await fetch('/api/projects', {
+      const response = await fetch('/api/projects', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: name.trim(),
-          description: description.trim() || undefined,
-          template_id: selectedTemplate || undefined,
+          description: description.trim() || null,
+          template_id: selectedTemplate !== 'empty' ? selectedTemplate : null,
         }),
       })
 
-      const data = await res.json()
+      const data = await response.json()
 
-      if (!res.ok) {
-        throw new Error(data?.error ?? 'Failed to create project')
+      if (data.success && data.data) {
+        onClose()
+        router.push(`/project/${data.data.id}`)
+      } else {
+        setError(data.error || 'Error al crear el proyecto')
       }
-
-      onClose()
-      setName('')
-      setDescription('')
-      setSelectedTemplate(null)
-      router.push(`/project/${data?.data?.id}`)
-      router.refresh()
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Something went wrong')
+    } catch (err) {
+      setError('Error de conexión. Inténtalo de nuevo.')
     } finally {
       setIsLoading(false)
     }
   }
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center">
-      {/* Backdrop */}
-      <div 
-        className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-        onClick={onClose}
-      />
-      
-      {/* Modal */}
-      <div className="relative w-full max-w-lg mx-4 bg-slate-800 border border-slate-700 rounded-2xl shadow-2xl">
-        <div className="flex items-center justify-between p-4 border-b border-slate-700">
-          <div className="flex items-center gap-2">
-            <FolderPlus className="w-5 h-5 text-blue-400" />
-            <h2 className="text-lg font-semibold text-white">Crear Nuevo Proyecto</h2>
-          </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-slate-700 transition-colors"
-          >
-            <X className="w-5 h-5 text-slate-400" />
-          </button>
-        </div>
+  const handleClose = () => {
+    setName('')
+    setDescription('')
+    setSelectedTemplate('empty')
+    setError('')
+    onClose()
+  }
 
-        <form onSubmit={handleSubmit} className="p-4 space-y-4">
-          {error && (
-            <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-lg text-sm text-red-400">
-              {error}
+  return (
+    <Dialog open={isOpen} onOpenChange={handleClose}>
+      <DialogContent className="max-w-2xl max-h-[90vh] flex flex-col">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Sparkles className="h-5 w-5 text-violet-500" />
+            Nuevo Proyecto
+          </DialogTitle>
+          <DialogDescription>
+            Crea un nuevo proyecto desde cero o usando una plantilla.
+          </DialogDescription>
+        </DialogHeader>
+
+        <form onSubmit={handleSubmit} className="flex-1 flex flex-col min-h-0">
+          <div className="space-y-4">
+            {/* Name Input */}
+            <div className="space-y-2">
+              <Label htmlFor="name">Nombre del Proyecto *</Label>
+              <Input
+                id="name"
+                placeholder="Mi Proyecto Increíble"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                disabled={isLoading}
+              />
             </div>
+
+            {/* Description Input */}
+            <div className="space-y-2">
+              <Label htmlFor="description">Descripción (opcional)</Label>
+              <Textarea
+                id="description"
+                placeholder="Describe brevemente tu proyecto..."
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                disabled={isLoading}
+                rows={2}
+              />
+            </div>
+
+            {/* Template Selection */}
+            <div className="space-y-2">
+              <Label>Plantilla Inicial</Label>
+              <ScrollArea className="h-[280px] border border-border rounded-lg p-3">
+                <div className="space-y-4">
+                  {Object.entries(templatesByCategory).map(([category, categoryTemplates]) => (
+                    <div key={category}>
+                      <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
+                        {category}
+                      </h4>
+                      <div className="grid grid-cols-2 gap-2">
+                        {categoryTemplates.map((template) => (
+                          <button
+                            key={template.id}
+                            type="button"
+                            onClick={() => setSelectedTemplate(template.id)}
+                            className={`p-3 rounded-lg border text-left transition-all ${
+                              selectedTemplate === template.id
+                                ? 'border-violet-500 bg-violet-500/10 ring-1 ring-violet-500'
+                                : 'border-border hover:border-muted-foreground/50 hover:bg-muted/50'
+                            }`}
+                            disabled={isLoading}
+                          >
+                            <div className="flex items-start justify-between">
+                              <div className="flex items-center gap-2">
+                                <span className="text-xl">{template.icon || '📄'}</span>
+                                <span className="font-medium text-sm">{template.name}</span>
+                              </div>
+                              {selectedTemplate === template.id && (
+                                <Check className="h-4 w-4 text-violet-500" />
+                              )}
+                            </div>
+                            <p className="text-xs text-muted-foreground mt-1 line-clamp-2">
+                              {template.description}
+                            </p>
+                            {template.files.length > 0 && (
+                              <Badge variant="secondary" className="mt-2 text-[10px]">
+                                {template.files.length} archivo{template.files.length !== 1 ? 's' : ''}
+                              </Badge>
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </ScrollArea>
+            </div>
+          </div>
+
+          {error && (
+            <p className="text-sm text-red-500 mt-4">{error}</p>
           )}
 
-          <div>
-            <label className="block text-sm font-medium text-slate-300 mb-1.5">
-              Nombre del Proyecto *
-            </label>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Mi App Increíble"
-              className="w-full px-4 py-2.5 bg-slate-700/50 border border-slate-600 rounded-lg text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/50"
-              maxLength={100}
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-slate-300 mb-1.5">
-              Descripción (opcional)
-            </label>
-            <textarea
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Una breve descripción de tu proyecto..."
-              rows={2}
-              className="w-full px-4 py-2.5 bg-slate-700/50 border border-slate-600 rounded-lg text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/50 resize-none"
-              maxLength={500}
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-slate-300 mb-2">
-              Plantilla Inicial
-            </label>
-            <div className="grid gap-2">
-              <button
-                type="button"
-                onClick={() => setSelectedTemplate(null)}
-                className={`flex items-center gap-3 p-3 rounded-lg border transition-colors text-left ${
-                  selectedTemplate === null
-                    ? 'bg-blue-500/10 border-blue-500/50 text-blue-300'
-                    : 'bg-slate-700/30 border-slate-600 text-slate-300 hover:border-slate-500'
-                }`}
-              >
-                <div className="p-2 rounded-lg bg-slate-600/50">
-                  <FolderPlus className="w-5 h-5" />
-                </div>
-                <div>
-                  <p className="font-medium">Proyecto Vacío</p>
-                  <p className="text-xs text-slate-400">Empieza desde cero</p>
-                </div>
-              </button>
-
-              {templates?.map((template) => (
-                <button
-                  type="button"
-                  key={template.id}
-                  onClick={() => setSelectedTemplate(template.id)}
-                  className={`flex items-center gap-3 p-3 rounded-lg border transition-colors text-left ${
-                    selectedTemplate === template.id
-                      ? 'bg-blue-500/10 border-blue-500/50 text-blue-300'
-                      : 'bg-slate-700/30 border-slate-600 text-slate-300 hover:border-slate-500'
-                  }`}
-                >
-                  <div className="p-2 rounded-lg bg-slate-600/50">
-                    <Layout className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <p className="font-medium">{template?.name}</p>
-                    <p className="text-xs text-slate-400">{template?.description}</p>
-                  </div>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex gap-3 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex-1 px-4 py-2.5 bg-slate-700 hover:bg-slate-600 text-slate-300 rounded-lg transition-colors"
-            >
+          <DialogFooter className="mt-6">
+            <Button type="button" variant="outline" onClick={handleClose} disabled={isLoading}>
               Cancelar
-            </button>
-            <button
-              type="submit"
-              disabled={isLoading || !name.trim()}
-              className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-500 hover:bg-blue-600 disabled:bg-slate-600 disabled:cursor-not-allowed text-white rounded-lg transition-colors"
-            >
+            </Button>
+            <Button type="submit" disabled={isLoading} className="bg-violet-600 hover:bg-violet-700">
               {isLoading ? (
                 <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <Loader2 className="h-4 w-4 animate-spin mr-2" />
                   Creando...
                 </>
               ) : (
                 'Crear Proyecto'
               )}
-            </button>
-          </div>
+            </Button>
+          </DialogFooter>
         </form>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   )
 }
