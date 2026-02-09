@@ -19,6 +19,7 @@ interface ChatPanelProps {
   onRealtimeFileUpdate?: (path: string, content: string) => void
   initialPrompt?: string
   autoApplyChanges?: boolean // When true, auto-apply changes without diff viewer
+  onSnapshotCreated?: () => void // Called when auto-snapshot is created
 }
 
 export function ChatPanel({ 
@@ -27,7 +28,8 @@ export function ChatPanel({
   existingFiles = new Map(), 
   onRealtimeFileUpdate, 
   initialPrompt,
-  autoApplyChanges = false
+  autoApplyChanges = false,
+  onSnapshotCreated
 }: ChatPanelProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [input, setInput] = useState('')
@@ -224,6 +226,25 @@ export function ChatPanel({
         setActionTasks(prev => prev.map(task => ({ ...task, status: 'completed' as const })))
         
         onFilesChanged?.()
+        
+        // Auto-create snapshot after successful AI generation (3+ files)
+        if (changes.length >= 3) {
+          try {
+            const timestamp = new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })
+            const fileCount = changes.filter(c => c.type !== 'delete').length
+            const snapshotName = `IA: ${fileCount} archivos generados (${timestamp})`
+            
+            await fetch(`/api/projects/${projectId}/snapshots`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ name: snapshotName })
+            })
+            onSnapshotCreated?.()
+          } catch (err) {
+            // Silent fail for auto-snapshot
+            console.log('Auto-snapshot skipped:', err)
+          }
+        }
       } else {
         // Mark failed tasks
         setActionTasks(prev => prev.map(task => ({ ...task, status: 'error' as const })))

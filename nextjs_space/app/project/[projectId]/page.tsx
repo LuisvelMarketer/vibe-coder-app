@@ -3,7 +3,7 @@
 import { useEffect, useState, use, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import { 
-  Settings, History, Save, Loader2, Download, Rocket, 
+  History, Save, Loader2, Rocket, 
   PanelLeftClose, PanelLeft, FileCode, Eye, MessageSquare, X
 } from 'lucide-react'
 import { Navbar } from '@/components/navbar'
@@ -11,18 +11,10 @@ import { FileTree } from '@/components/file-tree'
 import { PreviewPanel } from '@/components/preview/preview-panel'
 import { ChatPanel } from '@/components/chat/chat-panel'
 import { MultiFileEditor, type OpenFile } from '@/components/editor/multi-file-editor'
+import { HistoryPanel } from '@/components/history-panel'
+import { DeployPanel } from '@/components/deploy-panel'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   ResizablePanelGroup,
   ResizablePanel,
@@ -36,12 +28,6 @@ interface Project {
   description: string | null
   created_at: string
   updated_at: string
-}
-
-interface Snapshot {
-  id: string
-  name: string
-  created_at: string
 }
 
 const getLanguageFromPath = (path: string): string => {
@@ -87,18 +73,8 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
   // AI modified files tracking
   const [aiModifiedFiles, setAiModifiedFiles] = useState<Set<string>>(new Set())
   
-  // Snapshot state
-  const [snapshots, setSnapshots] = useState<Snapshot[]>([])
-  const [showSnapshotDialog, setShowSnapshotDialog] = useState(false)
-  const [snapshotName, setSnapshotName] = useState('')
-  const [isSavingSnapshot, setIsSavingSnapshot] = useState(false)
+  // Dialogs state
   const [showHistoryDialog, setShowHistoryDialog] = useState(false)
-  const [isRestoringSnapshot, setIsRestoringSnapshot] = useState(false)
-  
-  // Export state
-  const [isExporting, setIsExporting] = useState(false)
-  
-  // Deploy dialog
   const [showDeployDialog, setShowDeployDialog] = useState(false)
   
   // Real-time preview files from chat
@@ -124,7 +100,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
         updated[existingIndex] = {
           ...updated[existingIndex],
           content: content,
-          originalContent: content, // Reset original since AI changed it
+          originalContent: content,
           isDirty: false,
           isModifiedByAI: true,
           aiModifiedAt: Date.now()
@@ -141,7 +117,6 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
       const storedPrompt = sessionStorage.getItem(`initial_prompt_${projectId}`)
       if (storedPrompt) {
         setInitialPrompt(storedPrompt)
-        // Remove from sessionStorage after reading
         sessionStorage.removeItem(`initial_prompt_${projectId}`)
       }
     }
@@ -169,30 +144,24 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
     fetchProject()
   }, [projectId, router])
 
-  const fetchSnapshots = useCallback(async () => {
-    try {
-      const response = await fetch(`/api/projects/${projectId}/snapshots`)
-      const data = await response.json()
-      if (data.success) {
-        setSnapshots(data.data || [])
-      }
-    } catch (error) {
-      console.error('Failed to fetch snapshots:', error)
-    }
-  }, [projectId])
-
-  useEffect(() => {
-    if (showHistoryDialog) {
-      fetchSnapshots()
-    }
-  }, [showHistoryDialog, fetchSnapshots])
-
   const handleFilesChanged = useCallback(() => {
     setRefreshTrigger(prev => prev + 1)
-    // Clear realtime files when changes are committed to database
     setRealtimeFiles(new Map())
-    // Clear AI modified tracking
     setAiModifiedFiles(new Set())
+  }, [])
+
+  const handleSnapshotCreated = useCallback(() => {
+    toast.success('Versión guardada automáticamente', {
+      description: 'Puedes restaurarla desde el historial',
+      duration: 3000
+    })
+  }, [])
+
+  const handleRestore = useCallback(() => {
+    setRefreshTrigger(prev => prev + 1)
+    setOpenFiles([])
+    setActiveFilePath(null)
+    setActiveTab('preview')
   }, [])
 
   // File selection from FileTree
@@ -200,14 +169,12 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
     setActiveTab('editor')
     setActiveFilePath(path)
     
-    // Check if file is already open
     setOpenFiles(prev => {
       const existingIndex = prev.findIndex(f => f.path === path)
       if (existingIndex >= 0) {
         return prev
       }
       
-      // Add new file to open files
       return [...prev, {
         path,
         content,
@@ -227,13 +194,12 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
           ...f,
           content,
           isDirty: content !== f.originalContent,
-          isModifiedByAI: false // User is now editing, clear AI flag
+          isModifiedByAI: false
         }
       }
       return f
     }))
     
-    // Update realtime files for instant Sandpack preview
     setRealtimeFiles(prev => {
       const newMap = new Map(prev)
       newMap.set(path, content)
@@ -254,7 +220,6 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
       })
       
       if (response.ok) {
-        // Update open file state
         setOpenFiles(prev => prev.map(f => {
           if (f.path === path) {
             return {
@@ -266,7 +231,6 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
           return f
         }))
         
-        // Trigger preview refresh
         setRefreshTrigger(prev => prev + 1)
       }
     } catch (error) {
@@ -280,7 +244,6 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
     setOpenFiles(prev => {
       const filtered = prev.filter(f => f.path !== path)
       
-      // If closing active file, switch to another open file or null
       if (path === activeFilePath) {
         const newActive = filtered.length > 0 ? filtered[filtered.length - 1].path : null
         setActiveFilePath(newActive)
@@ -302,82 +265,18 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
     })
   }, [])
 
-  const handleSaveSnapshot = async () => {
-    if (!snapshotName.trim()) return
-    
-    setIsSavingSnapshot(true)
+  // Quick save snapshot
+  const handleQuickSave = async () => {
     try {
-      const response = await fetch(`/api/projects/${projectId}/snapshots`, {
+      const timestamp = new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })
+      await fetch(`/api/projects/${projectId}/snapshots`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: snapshotName })
+        body: JSON.stringify({ name: `Manual: Guardado rápido (${timestamp})` })
       })
-      const data = await response.json()
-      
-      if (data.success) {
-        setShowSnapshotDialog(false)
-        setSnapshotName('')
-        fetchSnapshots()
-        toast.success('Versión guardada correctamente')
-      }
+      toast.success('Versión guardada')
     } catch (error) {
-      console.error('Failed to save snapshot:', error)
-      toast.error('Error al guardar la versión')
-    } finally {
-      setIsSavingSnapshot(false)
-    }
-  }
-
-  const handleRestoreSnapshot = async (snapshotId: string) => {
-    setIsRestoringSnapshot(true)
-    try {
-      const response = await fetch(
-        `/api/projects/${projectId}/snapshots/${snapshotId}/restore`,
-        { method: 'POST' }
-      )
-      const data = await response.json()
-      
-      if (data.success) {
-        setShowHistoryDialog(false)
-        setRefreshTrigger(prev => prev + 1)
-        // Close all open files
-        setOpenFiles([])
-        setActiveFilePath(null)
-        toast.success('Proyecto restaurado correctamente')
-      }
-    } catch (error) {
-      console.error('Failed to restore snapshot:', error)
-      toast.error('Error al restaurar la versión')
-    } finally {
-      setIsRestoringSnapshot(false)
-    }
-  }
-
-  const handleExportZip = async () => {
-    setIsExporting(true)
-    try {
-      const response = await fetch(`/api/projects/${projectId}/export`)
-      
-      if (!response.ok) {
-        throw new Error('Export failed')
-      }
-      
-      const blob = await response.blob()
-      const url = window.URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `${project?.name || 'project'}_export.zip`
-      document.body.appendChild(a)
-      a.click()
-      window.URL.revokeObjectURL(url)
-      document.body.removeChild(a)
-      
-      toast.success('Proyecto exportado correctamente')
-    } catch (error) {
-      console.error('Export failed:', error)
-      toast.error('Error al exportar el proyecto')
-    } finally {
-      setIsExporting(false)
+      toast.error('Error al guardar')
     }
   }
 
@@ -439,7 +338,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
           <Button
             variant="outline"
             size="sm"
-            onClick={() => setShowSnapshotDialog(true)}
+            onClick={handleQuickSave}
             className="gap-2"
           >
             <Save className="h-4 w-4" />
@@ -453,20 +352,6 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
           >
             <History className="h-4 w-4" />
             Historial
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleExportZip}
-            disabled={isExporting}
-            className="gap-2"
-          >
-            {isExporting ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Download className="h-4 w-4" />
-            )}
-            ZIP
           </Button>
           <Button
             variant="default"
@@ -542,6 +427,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
                   onFilesChanged={handleFilesChanged}
                   onRealtimeFileUpdate={handleRealtimeFileUpdate}
                   initialPrompt={initialPrompt}
+                  onSnapshotCreated={handleSnapshotCreated}
                 />
               </ResizablePanel>
             </>
@@ -559,150 +445,21 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
         {showChat ? <X className="h-6 w-6" /> : <MessageSquare className="h-6 w-6" />}
       </Button>
 
-      {/* Save Snapshot Dialog */}
-      <Dialog open={showSnapshotDialog} onOpenChange={setShowSnapshotDialog}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Guardar Versión</DialogTitle>
-            <DialogDescription>
-              Guarda el estado actual del proyecto como una versión que podrás restaurar después.
-            </DialogDescription>
-          </DialogHeader>
-          <Input
-            placeholder="Nombre de la versión (ej: v1.0, antes de refactor...)"
-            value={snapshotName}
-            onChange={(e) => setSnapshotName(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && handleSaveSnapshot()}
-          />
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowSnapshotDialog(false)}>
-              Cancelar
-            </Button>
-            <Button 
-              onClick={handleSaveSnapshot}
-              disabled={!snapshotName.trim() || isSavingSnapshot}
-            >
-              {isSavingSnapshot && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
-              Guardar
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {/* History Panel */}
+      <HistoryPanel
+        projectId={projectId}
+        isOpen={showHistoryDialog}
+        onClose={() => setShowHistoryDialog(false)}
+        onRestore={handleRestore}
+      />
 
-      {/* History Dialog */}
-      <Dialog open={showHistoryDialog} onOpenChange={setShowHistoryDialog}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>Historial de Versiones</DialogTitle>
-            <DialogDescription>
-              Selecciona una versión para restaurar el proyecto a ese estado.
-            </DialogDescription>
-          </DialogHeader>
-          <ScrollArea className="max-h-[300px]">
-            {snapshots.length === 0 ? (
-              <p className="text-sm text-muted-foreground text-center py-4">
-                No hay versiones guardadas aún.
-              </p>
-            ) : (
-              <div className="space-y-2">
-                {snapshots.map(snapshot => (
-                  <div
-                    key={snapshot.id}
-                    className="flex items-center justify-between p-3 rounded-lg border border-border hover:bg-muted/50"
-                  >
-                    <div>
-                      <p className="font-medium text-sm">{snapshot.name}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {new Date(snapshot.created_at).toLocaleString()}
-                      </p>
-                    </div>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => handleRestoreSnapshot(snapshot.id)}
-                      disabled={isRestoringSnapshot}
-                    >
-                      Restaurar
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </ScrollArea>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowHistoryDialog(false)}>
-              Cerrar
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Deploy Dialog */}
-      <Dialog open={showDeployDialog} onOpenChange={setShowDeployDialog}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Deploy a Producción</DialogTitle>
-            <DialogDescription>
-              Conecta tu cuenta de Vercel o Netlify para desplegar tu proyecto.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="p-4 border border-border rounded-lg">
-              <div className="flex items-center gap-3 mb-3">
-                <div className="w-10 h-10 bg-black rounded-lg flex items-center justify-center">
-                  <span className="text-white font-bold">▲</span>
-                </div>
-                <div>
-                  <h4 className="font-semibold">Vercel</h4>
-                  <p className="text-xs text-muted-foreground">Deploy instantáneo con preview</p>
-                </div>
-              </div>
-              <Button variant="outline" className="w-full" disabled>
-                Conectar Vercel (Próximamente)
-              </Button>
-            </div>
-            
-            <div className="p-4 border border-border rounded-lg">
-              <div className="flex items-center gap-3 mb-3">
-                <div className="w-10 h-10 bg-[#00c7b7] rounded-lg flex items-center justify-center">
-                  <span className="text-white font-bold">N</span>
-                </div>
-                <div>
-                  <h4 className="font-semibold">Netlify</h4>
-                  <p className="text-xs text-muted-foreground">CI/CD y funciones serverless</p>
-                </div>
-              </div>
-              <Button variant="outline" className="w-full" disabled>
-                Conectar Netlify (Próximamente)
-              </Button>
-            </div>
-
-            <div className="bg-muted/50 p-4 rounded-lg">
-              <p className="text-sm text-muted-foreground">
-                <strong>Alternativa:</strong> Puedes exportar tu proyecto como ZIP y 
-                desplegarlo manualmente en cualquier plataforma.
-              </p>
-              <Button 
-                variant="secondary" 
-                size="sm" 
-                className="mt-2 gap-2"
-                onClick={() => {
-                  setShowDeployDialog(false)
-                  handleExportZip()
-                }}
-              >
-                <Download className="h-4 w-4" />
-                Exportar ZIP
-              </Button>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowDeployDialog(false)}>
-              Cerrar
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {/* Deploy Panel */}
+      <DeployPanel
+        projectId={projectId}
+        projectName={project.name}
+        isOpen={showDeployDialog}
+        onClose={() => setShowDeployDialog(false)}
+      />
     </div>
   )
 }
